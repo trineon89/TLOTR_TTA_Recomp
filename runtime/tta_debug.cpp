@@ -28,7 +28,8 @@
 // 0x1c3af4), "encounters_only_noheal". With any option given the game skips its opening films.
 #include "tta_port.h"
 
-#include "tta_functions.h"
+#include "tta_addresses.h"
+#include "tta_originals.h"
 
 #include <algorithm>
 #include <atomic>
@@ -67,7 +68,7 @@ namespace tta
             return v;
         }
         void write32(uint8_t *rdram, uint32_t address, uint32_t v) { std::memcpy(rdram + (address & 0x1ffffffu), &v, 4); }
-        uint32_t gameFrame(const uint8_t *rdram) { return read32(rdram, 0x3b5720); }
+        uint32_t gameFrame(const uint8_t *rdram) { return read32(rdram, addr::frame_counter); }
         // ---- The maps ----
 
         struct MapInfo
@@ -90,7 +91,7 @@ namespace tta
             {"e03c/e03c03", "Pelennor Fields"},
             {"e03c/e03c04", nullptr}, // not on the disc
         };
-        constexpr uint32_t kMapIndex = 0x35bd0cu;
+        constexpr uint32_t kMapIndex = addr::map_index;
 
         // A map by index, path ("e02c05", "e02c/e02c05") or region name (any case, "helms deep" or "helm's deep").
         int mapByName(const std::string &text)
@@ -128,8 +129,8 @@ namespace tta
             uint32_t address; // the object in RAM
             int32_t link;     // an encounter's group, a group's placement
         };
-        constexpr uint32_t kRecordTable = 0x3dff84u, kEncounterType = 0x1775u, kGroupType = 0x1770u;
-        constexpr uint32_t kGameState = 0x3a5294u, kStateFilm = 5u; // the game's state: 5 a film, 6 exploring, 3 a battle
+        constexpr uint32_t kRecordTable = addr::map_records, kEncounterType = 0x1775u, kGroupType = 0x1770u;
+        constexpr uint32_t kGameState = addr::game_state, kStateFilm = 5u; // the game's state: 5 a film, 6 exploring, 3 a battle
 
         // The current map's records by id (*(0x3dff84): "manC", count at +0xc, {id, name[28]} from +0x10).
         std::vector<std::pair<int32_t, std::string>> readRecords(const uint8_t *rdram)
@@ -229,10 +230,10 @@ namespace tta
         // 0x20. An actor (a combatant when +0x98 bit 27 is set, as 0x17ebf0 / 0x183f28 test) keeps its HP at +0x9c and
         // its AP as a halfword at +0xa5e; its maximums, as 0x18cef0 last worked them out, at +0xd98 and +0xd9c (0x183f28,
         // 0x1840a0). The game's own full heal (0x1249c4) writes the maximums back the same way.
-        constexpr uint32_t kParty = 0x3a6e50u;
+        constexpr uint32_t kParty = addr::party_list;
         std::atomic<bool> g_infiniteHp{false}, g_infiniteAp{false}, g_oneHitKills{false}, g_winBattle{false}, g_autoWin{false};
         // The battle's combatants: the turn queue manager 0x3a5578's list, count 0x3a5a2c, actors from 0x3a5a30.
-        constexpr uint32_t kCombatantCount = 0x3a5a2cu, kCombatants = 0x3a5a30u;
+        constexpr uint32_t kCombatantCount = addr::combatant_count, kCombatants = addr::combatants;
 
         uint16_t read16(const uint8_t *rdram, uint32_t address)
         {
@@ -355,7 +356,7 @@ namespace tta
             if (std::getenv("TTA_DAMAGE_TRACE"))
                 std::printf("[tta:dmg] frame %u 18bcd8 actor %x change %d hp %d from %x%c", gameFrame(rdram), ctx->r[4].uw[0], ctx->r[5].sw[0],
                             static_cast<int32_t>(read32(rdram, ctx->r[4].uw[0] + 0x9cu)), ctx->r[31].uw[0], 10);
-            func_0x18bcd8(rdram, ctx, rt);
+            orig::battle_hp_change(rdram, ctx, rt);
         }
 
         // TTA_DAMAGE_TRACE=1: the HP changes by path (0x18bcd8 the battle code's, 0x11b288 the generic apply, 0x11b368
@@ -378,7 +379,7 @@ namespace tta
                 std::printf("[tta:state] game frame %u: chapter message %u (%x %x %x %x) from %x%c", gameFrame(rdram), read32(rdram, m + 8u),
                             read32(rdram, m + 4u), read32(rdram, m + 12u), read32(rdram, m + 16u), read32(rdram, m + 20u),
                             ctx->r[31].uw[0], 10);
-            func_0x18f420(rdram, ctx, rt);
+            orig::chapter_message(rdram, ctx, rt);
         }
 
         // Instant kills: the battle's action (0x110e38, from the battle state at 0x16317c) marks the targets an
@@ -388,7 +389,7 @@ namespace tta
         // in the same frame (0x161630 -> 0x17caa0, each side counted through the alive filter 0x17da40) leaves out a
         // fighter so marked whatever its HP, so the Eye's side won with the whole party at full HP. With infinite HP
         // the party's marks are cleared and its HP put back, after the action and again before the winner check.
-        constexpr uint32_t kAction = 0x3a1900u;
+        constexpr uint32_t kAction = addr::action_context;
 
         void keepPartyStanding(uint8_t *rdram)
         {
@@ -414,14 +415,14 @@ namespace tta
 
         void battleAction(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
-            func_0x110e38(rdram, ctx, rt);
+            orig::battle_action(rdram, ctx, rt);
             keepPartyStanding(rdram);
         }
 
         void battleWinner(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             keepPartyStanding(rdram);
-            func_0x161630(rdram, ctx, rt);
+            orig::battle_winner_check(rdram, ctx, rt);
         }
 
         // XP: 0x18c7d0(actor, amount) adds experience (+0xa54, at most 50,000,000; a float tally at +0xa80); the battles'
@@ -433,12 +434,12 @@ namespace tta
         {
             const int percent = g_xpPercent.load(std::memory_order_relaxed);
             const int64_t amount = ctx->r[5].sw[0];
-            if (percent != 100 && amount > 0 && ctx->r[31].uw[0] != 0x16ab7cu)
+            if (percent != 100 && amount > 0 && ctx->r[31].uw[0] != addr::ret_join_level_xp)
             {
                 const int64_t scaled = std::clamp<int64_t>(amount * percent / 100, 1, 50000000);
                 ctx->r[5].ud[0] = static_cast<uint64_t>(scaled);
             }
-            func_0x18c7d0(rdram, ctx, rt);
+            orig::add_experience(rdram, ctx, rt);
         }
 
         // Items. The entity database *(0x35b750) (0x164808's binary search: count at +8, sorted four-character ids at
@@ -446,7 +447,7 @@ namespace tta
         // the party manager 0x3a5bd0's first 0x200 slots {record, count}. 0x194388(party, id, notify, 0) adds one (a new
         // slot or one more, then the bag sorted), as the game's item messages do (0x18f8d8). The names are the strings
         // inv_<id>_nm (things to use) and itm_<id>_nm (things to wear) of the game's string table, read from RAM.
-        constexpr uint32_t kDatabase = 0x35b750u, kItemKind = 0x04400440u, kBag = 0x3a5bd0u;
+        constexpr uint32_t kDatabase = addr::entity_database, kItemKind = 0x04400440u, kBag = addr::party_bag;
         struct Item
         {
             uint32_t id;
@@ -469,7 +470,7 @@ namespace tta
         // halfword at +0xa5c, which the Stats screen hands out. A reset moves the spent points back there, as if none had
         // been spent: the Stats screen then hands them out again. The maximum HP and AP follow Constitution and Spirit
         // (0x18cef0 works them out again, at +0xd98 and +0xd9c); HP and AP above the new maximums are brought down to them.
-        constexpr uint32_t kRosterCount = 0x3a6e54u, kUnspent = 0xa5cu, kSpent = 0xa60u;
+        constexpr uint32_t kRosterCount = addr::roster_count, kUnspent = 0xa5cu, kSpent = 0xa60u;
         struct Member
         {
             uint32_t id;
@@ -631,7 +632,7 @@ namespace tta
                       std::initializer_list<uint32_t> args, uint32_t stackBelow = 0, uint32_t *result = nullptr)
         {
             const R5900Context saved = *ctx;
-            constexpr uint32_t kReturn = 0x216118u; // the hook's own address: only compared on return
+            constexpr uint32_t kReturn = addr::gfx_paths_busy; // the hook's own address: only compared on return
             int r = 4;
             for (uint32_t a : args)
                 ctx->r[r++].ud[0] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(a)));
@@ -667,7 +668,7 @@ namespace tta
             }
             const int unspent = static_cast<int16_t>(read16(rdram, actor + kUnspent)) + total;
             write16(rdram, actor + kUnspent, static_cast<uint16_t>(std::clamp(unspent, 0, 0x7fff)));
-            callGame(rdram, ctx, rt, func_0x18cef0, {actor, 0u});
+            callGame(rdram, ctx, rt, orig::recompute_maximums, {actor, 0u});
             const uint32_t maxHp = read32(rdram, actor + 0xd98u), maxAp = read32(rdram, actor + 0xd9cu);
             if (maxHp > 0u && read32(rdram, actor + 0x9cu) > maxHp)
                 write32(rdram, actor + 0x9cu, maxHp);
@@ -682,10 +683,10 @@ namespace tta
         // page shows the party member +0xe68 (0x194190(bag, index) gives the actor), with the points added but not yet
         // confirmed in its attribute list (+0x3d8, 0x18-byte records: +0x10 shown, +0x14 the actor's) and its unspent
         // count (+0x70 the actor's, +0x74 left; +0x78 set once a point is added, which asks to confirm on leaving).
-        constexpr uint32_t kPauseMenu = 0x3b27f0u, kStatsPage = 2u;
+        constexpr uint32_t kPauseMenu = addr::pause_menu, kStatsPage = 2u;
         // Port 1's controller as scePad2Read gave it to the game this frame (EA's pad record 0x3f6948, the data from +8):
         // the buttons, active low.
-        constexpr uint32_t kPadButtons = 0x3f6950u, kSquare = 0x8000u;
+        constexpr uint32_t kPadButtons = addr::pad_buttons, kSquare = 0x8000u;
         // The port's own guest strings, in RAM the game leaves unused (below its ELF at 0x100000).
         constexpr uint32_t kPortText = 0xfe000u, kPortZero = 0xfeff0u;
 
@@ -711,7 +712,7 @@ namespace tta
             if (!(press || refresh) || !onStatsPage(rdram))
                 return false;
             uint32_t actor = 0;
-            if (!callGame(rdram, ctx, rt, func_0x194190, {kBag, read32(rdram, kPauseMenu + 0xe68u)}, 0, &actor) ||
+            if (!callGame(rdram, ctx, rt, orig::party_actor_by_index, {kBag, read32(rdram, kPauseMenu + 0xe68u)}, 0, &actor) ||
                 actor < 0x100000u || actor >= 0x2000000u)
                 return false;
             if (press)
@@ -725,11 +726,11 @@ namespace tta
             write32(rdram, kPortZero, 0u);
             rdram[(kPauseMenu + 0x78u) & 0x1ffffffu] = 0u;
             // The menu's sound for a character switch (0x1fbcc8).
-            callGame(rdram, ctx, rt, func_0x1aec98, {0xaf0u, 0xc9u, 3u, kPortZero, 0u, 0xffffffffu, 0xffffffffu});
-            callGame(rdram, ctx, rt, func_0x1f4ad8, {kPauseMenu});
-            callGame(rdram, ctx, rt, func_0x1f4868, {kPauseMenu});
+            callGame(rdram, ctx, rt, orig::post_message, {0xaf0u, 0xc9u, 3u, kPortZero, 0u, 0xffffffffu, 0xffffffffu});
+            callGame(rdram, ctx, rt, orig::stats_attributes, {kPauseMenu});
+            callGame(rdram, ctx, rt, orig::menu_party_refresh, {kPauseMenu});
             // Apt 0x2d5970(function, 0, target, argc): "UpdateAbilityItems" on "iStats".
-            callGame(rdram, ctx, rt, func_0x2d5970, {0x38c430u, 0u, 0x38c410u, 0u});
+            callGame(rdram, ctx, rt, orig::apt_call, {addr::str_update_ability, 0u, addr::str_istats, 0u});
             return true;
         }
 
@@ -747,14 +748,14 @@ namespace tta
         }
 
         // StartEncounter 0x17f040(id).
-        void callStartEncounter(R5900Context *ctx, int32_t id) { tailCall(ctx, 0x17f040u, static_cast<uint32_t>(id)); }
+        void callStartEncounter(R5900Context *ctx, int32_t id) { tailCall(ctx, addr::start_encounter, static_cast<uint32_t>(id)); }
 
         // EA Apt from C, as the game reaches its menus' ActionScript: paths from the movie's root ("iMain.iMenu.m7._y"),
         // 0x2d53e0(path, &float) reads a value, 0x2d51f8(path, f12) sets a number, 0x2d5970(function, 0, target, argc,
         // t0..t3 strings) calls a function or a built-in method (the game calls loadMovie so), and underneath them
         // 0x2d8950(stack, root, 0, path, 1, 1) resolves a path to its value (the undefined value *0x41a038 if none),
         // 0x2d6f98(stack, root, 0, path, value, 1, 1) sets one. The strings go in guest RAM the game leaves unused.
-        constexpr uint32_t kAptStack = 0x418e38u, kAptUndefined = 0x41a038u, kAptText = 0xfe800u, kAptOut = 0xfefe0u;
+        constexpr uint32_t kAptStack = addr::apt_stack, kAptUndefined = addr::apt_undefined, kAptText = 0xfe800u, kAptOut = 0xfefe0u;
 
         struct Apt
         {
@@ -773,7 +774,7 @@ namespace tta
             uint32_t root()
             {
                 uint32_t r = 0;
-                callGame(rdram, ctx, rt, func_0x2d3920, {0u}, 0, &r);
+                callGame(rdram, ctx, rt, orig::apt_root, {0u}, 0, &r);
                 return r;
             }
             // The value at a path; 0 when there is none.
@@ -784,14 +785,14 @@ namespace tta
                 ctx->r[8].ud[0] = 1;
                 ctx->r[9].ud[0] = 1;
                 uint32_t v = 0;
-                callGame(rdram, ctx, rt, func_0x2d8950, {kAptStack, r, 0u, p}, 0, &v);
+                callGame(rdram, ctx, rt, orig::apt_resolve, {kAptStack, r, 0u, p}, 0, &v);
                 *ctx = saved;
                 return v == read32(rdram, kAptUndefined) ? 0u : v;
             }
             float number(const std::string &path)
             {
                 write32(rdram, kAptOut, 0u);
-                callGame(rdram, ctx, rt, func_0x2d53e0, {text(path), kAptOut});
+                callGame(rdram, ctx, rt, orig::apt_get_number, {text(path), kAptOut});
                 const uint32_t bits = read32(rdram, kAptOut);
                 float f;
                 std::memcpy(&f, &bits, 4);
@@ -802,7 +803,7 @@ namespace tta
                 const uint32_t p = text(path);
                 const R5900Context saved = *ctx;
                 ctx->f[12] = f;
-                callGame(rdram, ctx, rt, func_0x2d51f8, {p});
+                callGame(rdram, ctx, rt, orig::apt_set_number, {p});
                 *ctx = saved;
             }
             // path = value (an object: the movie's own references, such as a clip).
@@ -813,7 +814,7 @@ namespace tta
                 ctx->r[8].ud[0] = v;
                 ctx->r[9].ud[0] = 1;
                 ctx->r[10].ud[0] = 1;
-                callGame(rdram, ctx, rt, func_0x2d6f98, {kAptStack, r, 0u, p});
+                callGame(rdram, ctx, rt, orig::apt_set_value, {kAptStack, r, 0u, p});
                 *ctx = saved;
             }
             void call(const std::string &function, const std::string &target, const std::vector<std::string> &args)
@@ -824,7 +825,7 @@ namespace tta
                 for (const std::string &a : args)
                     if (n < 4u)
                         ctx->r[8 + n++].ud[0] = text(a);
-                callGame(rdram, ctx, rt, func_0x2d5970, {f, 0u, t, n});
+                callGame(rdram, ctx, rt, orig::apt_call, {f, 0u, t, n});
                 *ctx = saved;
             }
         };
@@ -841,7 +842,7 @@ namespace tta
         constexpr uint32_t kPcBox = 10u, kOptionsPage = 8u, kRecord = 0x44u;
         constexpr uint32_t kPcBoxLabel = 0xfe400u;
         // The game's own strings "a", "ia" and "".
-        constexpr uint32_t kTextA = 0x38bcc8u, kTextIa = 0x389608u, kTextEmpty = 0x3852c0u;
+        constexpr uint32_t kTextA = addr::str_a, kTextIa = addr::str_ia, kTextEmpty = addr::str_empty;
 
         bool pcOptionsWanted() { return !env("TTA_NO_PC_OPTIONS"); }
 
@@ -857,12 +858,12 @@ namespace tta
         void buildMenuItems(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t menu = ctx->r[4].uw[0], ra = ctx->r[31].uw[0];
-            func_0x1f4278(rdram, ctx, rt);
+            orig::menu_items_build(rdram, ctx, rt);
             if (menu != kPauseMenu || ctx->pc != ra || ctx->leaving || !pcOptionsWanted() ||
                 read32(rdram, kMainItems + 4u) != 8u)
                 return;
             // The vector's resize (its vtable's +0x1c), which grows the data as the game's own pushes do.
-            callGame(rdram, ctx, rt, func_0x338cc0, {kMainItems, 9u});
+            callGame(rdram, ctx, rt, orig::menu_vector_resize, {kMainItems, 9u});
             const uint32_t data = read32(rdram, kMainItems);
             if (read32(rdram, kMainItems + 4u) != 9u || data < 0x100000u || data >= 0x2000000u)
                 return;
@@ -897,7 +898,7 @@ namespace tta
             }
             apt.setNumber("iMain.iMenu.m8._y", apt.number("iMain.iMenu.m7._y") + 25.0f);
             apt.setValue("iMain.mMainArray.8", clip);
-            callGame(rdram, ctx, rt, func_0x1f1b78, {kMainList, 8u}); // its label and state, as the list shows a box
+            callGame(rdram, ctx, rt, orig::list_refresh_box, {kMainList, 8u}); // its label and state, as the list shows a box
         }
 
         // The PC Options page: the game's Options page (page 8) showing the port's rows. Its rows are a vector of
@@ -1147,7 +1148,7 @@ namespace tta
                     return;
                 g_gameOptions.assign(rdram + data, rdram + data + count * kOptRecord);
             }
-            callGame(rdram, ctx, rt, func_0x337850, {kOptItems, n}); // the vector's resize (its vtable's +0x1c)
+            callGame(rdram, ctx, rt, orig::options_vector_resize, {kOptItems, n}); // the vector's resize (its vtable's +0x1c)
             const uint32_t data = read32(rdram, kOptItems);
             if (read32(rdram, kOptItems + 4u) != n || n == 0u)
                 return;
@@ -1191,7 +1192,7 @@ namespace tta
             if (!pcRowsShown(rdram) || g_gameOptions.empty())
                 return;
             const uint32_t n = static_cast<uint32_t>(g_gameOptions.size() / kOptRecord);
-            callGame(rdram, ctx, rt, func_0x337850, {kOptItems, n});
+            callGame(rdram, ctx, rt, orig::options_vector_resize, {kOptItems, n});
             const uint32_t data = read32(rdram, kOptItems);
             if (read32(rdram, kOptItems + 4u) != n)
                 return;
@@ -1227,7 +1228,7 @@ namespace tta
                     // Back on the Menu page (circle), the cursor on the box rather than on Options (the game finds the
                     // box to show by the page left).
                     if (open && g_pcShown && read32(rdram, kPauseMenu + 0x304u) == 1u && pcBoxRecord(rdram))
-                        callGame(rdram, ctx, rt, func_0x1f1a30, {kMainList, 8u});
+                        callGame(rdram, ctx, rt, orig::list_select, {kMainList, 8u});
                     g_pcLevel = -1;
                     away = 0;
                 }
@@ -1245,7 +1246,7 @@ namespace tta
         void menuSound(uint8_t *rdram, R5900Context *ctx, Runtime *rt, uint32_t sound)
         {
             write32(rdram, kPortZero, 0u);
-            callGame(rdram, ctx, rt, func_0x1aec98, {0xaf0u, sound, 3u, kPortZero, 0u, 0xffffffffu, 0xffffffffu});
+            callGame(rdram, ctx, rt, orig::post_message, {0xaf0u, sound, 3u, kPortZero, 0u, 0xffffffffu, 0xffffffffu});
         }
 
         void quitGame()
@@ -1264,13 +1265,13 @@ namespace tta
             const uint32_t menu = ctx->r[4].uw[0], button = ctx->r[5].uw[0] & 0xffu, ra = ctx->r[31].uw[0];
             if (g_pcLevel < 0 || menu != kPauseMenu || !pcRowsShown(rdram))
             {
-                func_0x1feba8(rdram, ctx, rt);
+                orig::options_page_input(rdram, ctx, rt);
                 return;
             }
             const auto is = [&](uint32_t action)
             {
                 uint32_t r = 0;
-                callGame(rdram, ctx, rt, func_0x1658f8, {action, button}, 0, &r);
+                callGame(rdram, ctx, rt, orig::menu_action_test, {action, button}, 0, &r);
                 return r != 0u;
             };
             if (is(0x1au) || is(0x1bu)) // up, down: the game's own
@@ -1278,7 +1279,7 @@ namespace tta
                 const bool stale = g_quitArmed || !g_pcNote.empty();
                 g_quitArmed = false;
                 g_pcNote.clear();
-                func_0x1feba8(rdram, ctx, rt);
+                orig::options_page_input(rdram, ctx, rt);
                 if (stale && ctx->pc == ra)
                     pcInstall(rdram, ctx, rt, static_cast<int>(read32(rdram, kOptList + 0x28u)));
                 return;
@@ -1334,7 +1335,7 @@ namespace tta
                         const int back = resetPoints(rdram, ctx, rt, actor, id);
                         g_pcNote = row.values[static_cast<size_t>(row.value)] + ": " + std::to_string(back) + " point" +
                                    (back == 1 ? "" : "s") + " back to spend in Stats";
-                        callGame(rdram, ctx, rt, func_0x1f4868, {kPauseMenu}); // the Menu page's party boxes again
+                        callGame(rdram, ctx, rt, orig::menu_party_refresh, {kPauseMenu}); // the Menu page's party boxes again
                         menuSound(rdram, ctx, rt, 0x6au);
                         pcInstall(rdram, ctx, rt, cursor);
                     }
@@ -1351,7 +1352,7 @@ namespace tta
             else if (circle)
             {
                 g_quitArmed = false;
-                func_0x1feba8(rdram, ctx, rt); // back to the Menu page; the main loop then gives the game's rows back
+                orig::options_page_input(rdram, ctx, rt); // back to the Menu page; the main loop then gives the game's rows back
                 return;
             }
             ctx->pc = ra;
@@ -1365,8 +1366,8 @@ namespace tta
             if (menu == kPauseMenu && (box = pcBoxRecord(rdram)) != 0u)
             {
                 uint32_t confirm = 0, chosen = 0;
-                callGame(rdram, ctx, rt, func_0x1658f8, {0x12u, button}, 0, &confirm);
-                callGame(rdram, ctx, rt, func_0x1f1be0, {kMainList}, 0, &chosen);
+                callGame(rdram, ctx, rt, orig::menu_action_test, {0x12u, button}, 0, &confirm);
+                callGame(rdram, ctx, rt, orig::list_chosen, {kMainList}, 0, &chosen);
                 if (!confirm || chosen != box)
                     box = 0;
             }
@@ -1379,7 +1380,7 @@ namespace tta
                 g_quitArmed = false;
                 g_pcNote.clear();
             }
-            func_0x1fb7a8(rdram, ctx, rt);
+            orig::menu_page_input(rdram, ctx, rt);
             if (box)
                 write32(rdram, box + 0x30u, kPcBox);
         }
@@ -1493,7 +1494,7 @@ namespace tta
                 note("no map " + std::to_string(index));
                 return;
             }
-            callGame(rdram, ctx, rt, func_0x190130, {static_cast<uint32_t>(index)});
+            callGame(rdram, ctx, rt, orig::set_map_index, {static_cast<uint32_t>(index)});
             // Chapter message 0 on the guest stack, below the caller's frame.
             const uint32_t msg = (ctx->r[29].uw[0] - 0x200u) & ~0xfu, arguments = msg + 0x40u;
             write32(rdram, msg, 0x7d0u);
@@ -1502,7 +1503,7 @@ namespace tta
             write32(rdram, msg + 12u, arguments);
             std::memset(rdram + arguments, 0, 0x40);
             uint32_t handled = 0;
-            const bool ok = callGame(rdram, ctx, rt, func_0x18f420, {msg}, msg - 0x100u, &handled);
+            const bool ok = callGame(rdram, ctx, rt, orig::chapter_message, {msg}, msg - 0x100u, &handled);
             note(std::string("warp to ") + kMaps[index].region + " (" + kMaps[index].path + ")" +
                  (ok && handled ? "" : " (not handled)"));
         }
@@ -1658,7 +1659,7 @@ namespace tta
                         if (read32(rdram, ids + 4u * i) == id)
                             record = records + size * i;
                 }
-                constexpr uint32_t kList = 0x3d533cu;
+                constexpr uint32_t kList = addr::menu_skill_list;
                 if (record && read32(rdram, kList) != 0u)
                 {
                     uint32_t slot = 0;
@@ -1684,7 +1685,7 @@ namespace tta
                 }
                 // The top-level mode (0x3ba700, the machine 0x1c29c8 over the table 0x35fc98).
                 static int lastMode = 1000;
-                if (const int mode = static_cast<int8_t>(rdram[0x3ba700u]); mode != lastMode)
+                if (const int mode = static_cast<int8_t>(rdram[addr::top_mode]); mode != lastMode)
                 {
                     std::printf("[tta:state] game frame %u: mode %d -> %d%c", frame, lastMode, mode, 10);
                     lastMode = mode;
@@ -1727,7 +1728,7 @@ namespace tta
                         if (want == 0u || want == id)
                             resetPoints(rdram, ctx, rt, actor, id);
                 if (statsPageReset(rdram, ctx, rt, !resets.empty()) && !g_tailCall)
-                    tailCall(ctx, 0x1f3c00u, kPauseMenu); // the Stats page's details
+                    tailCall(ctx, addr::stats_details, kPauseMenu); // the Stats page's details
                 if (const uint32_t box = pcBoxRecord(rdram)) // the page's input taken it for Options and not come back
                     write32(rdram, box + 0x30u, kPcBox);
                 pcBoxClip(rdram, ctx, rt);
@@ -1819,7 +1820,7 @@ namespace tta
 
         // ---- Command-line options ----
 
-        constexpr uint32_t kTable = 0x3d70b0u, kPoolUsed = kTable + 0x2004u, kEntries = kTable + 0x2008u,
+        constexpr uint32_t kTable = addr::option_table, kPoolUsed = kTable + 0x2004u, kEntries = kTable + 0x2008u,
                            kCount = kTable + 0x2208u, kPoolSize = 0x2000u, kMaxEntries = 64u;
 
         std::vector<std::pair<std::string, std::string>> &options()
@@ -1870,7 +1871,7 @@ namespace tta
         void parseArguments(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0];
-            func_0x140670(rdram, ctx, rt);
+            orig::parse_argv(rdram, ctx, rt);
             if (ctx->pc != ra)
                 return;
             for (const auto &[name, value] : options())
@@ -1884,7 +1885,7 @@ namespace tta
             std::printf("[tta:debug] encounter start id %d from %x, game frame %u\n", ctx->r[4].sw[0], ctx->r[31].uw[0],
                         gameFrame(rdram));
             std::fflush(stdout);
-            func_0x15b6c8(rdram, ctx, rt);
+            orig::encounter_start(rdram, ctx, rt);
         }
 
         // TTA_ZONE_TRACE=1: the random-encounter zones' updates (0x178f38(zone, step)): each zone once with its countdown
@@ -1914,7 +1915,7 @@ namespace tta
                 std::printf("\n");
                 std::fflush(stdout);
             }
-            func_0x178f38(rdram, ctx, rt);
+            orig::zone_update(rdram, ctx, rt);
         }
 
         // With TTA_ZONE_TRACE: the encounter manager's messages (0x17bc98: 0xc8 a zone entered, 0xc9 left; +4 the id).
@@ -1930,7 +1931,7 @@ namespace tta
                     std::fflush(stdout);
                 }
             }
-            func_0x17bc98(rdram, ctx, rt);
+            orig::zone_message(rdram, ctx, rt);
         }
 
         // "<value>[@<game frame>]"
@@ -2190,7 +2191,7 @@ namespace tta
         // spend, else the attribute's own text), with the □ reset. The button is named in words, as the game's other
         // texts do ("Press X to learn this ability next."): its icons ("||||s") show only in its popup box, whose code
         // draws them where the text leaves them room (0x2fb818); elsewhere they leave a gap.
-        if (ra != 0x1f4d7cu || text < 0x100000u || text >= 0x2000000u)
+        if (ra != addr::ret_stats_help || text < 0x100000u || text >= 0x2000000u)
             return text;
         std::string s;
         for (uint32_t i = 0; i < 200u && rdram[(text + i) & 0x1ffffffu]; ++i)
@@ -2294,28 +2295,28 @@ namespace tta
                     g_itemAdds.push_back({id, std::clamp(amount, 1, 99)});
                 }
         }
-        registry.registerFunction(0x140670, parseArguments);
-        registry.registerFunction(0x216118, mainLoopTick);
-        registry.registerFunction(0x1f4278, buildMenuItems);
-        registry.registerFunction(0x1fb7a8, menuPageInput);
-        registry.registerFunction(0x1feba8, optionsPageInput);
-        registry.registerFunction(0x18c7d0, addExperience);
+        registry.registerFunction(addr::parse_argv, parseArguments);
+        registry.registerFunction(addr::gfx_paths_busy, mainLoopTick);
+        registry.registerFunction(addr::menu_items_build, buildMenuItems);
+        registry.registerFunction(addr::menu_page_input, menuPageInput);
+        registry.registerFunction(addr::options_page_input, optionsPageInput);
+        registry.registerFunction(addr::add_experience, addExperience);
         if (std::getenv("TTA_DAMAGE_TRACE"))
         {
-            registry.registerFunction(0x11b288, damageTrace<0x11b288u, func_0x11b288>);
-            registry.registerFunction(0x11b368, damageTrace<0x11b368u, func_0x11b368>);
+            registry.registerFunction(addr::hp_apply_generic, damageTrace<addr::hp_apply_generic, orig::hp_apply_generic>);
+            registry.registerFunction(addr::hp_apply_other, damageTrace<addr::hp_apply_other, orig::hp_apply_other>);
         }
-        registry.registerFunction(0x18bcd8, battleHpChange);
-        registry.registerFunction(0x110e38, battleAction);
-        registry.registerFunction(0x161630, battleWinner);
+        registry.registerFunction(addr::battle_hp_change, battleHpChange);
+        registry.registerFunction(addr::battle_action, battleAction);
+        registry.registerFunction(addr::battle_winner_check, battleWinner);
         if (std::getenv("TTA_STATE_TRACE"))
-            registry.registerFunction(0x18f420, chapterMessageTrace);
+            registry.registerFunction(addr::chapter_message, chapterMessageTrace);
         if (std::getenv("TTA_ENCOUNTER_TRACE"))
-            registry.registerFunction(0x15b6c8, encounterTrace);
+            registry.registerFunction(addr::encounter_start, encounterTrace);
         if (std::getenv("TTA_ZONE_TRACE"))
         {
-            registry.registerFunction(0x178f38, zoneTrace);
-            registry.registerFunction(0x17bc98, zoneMessageTrace);
+            registry.registerFunction(addr::zone_update, zoneTrace);
+            registry.registerFunction(addr::zone_message, zoneMessageTrace);
         }
 #ifdef BOZO_SETTINGS_UI
         bozo::app::ui::registerTab("Debug", drawTab);

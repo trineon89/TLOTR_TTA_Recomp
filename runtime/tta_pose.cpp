@@ -4,6 +4,7 @@
 // writes the same N bone matrices at *(E+0xe0). Matrices: four rows of four floats, row vectors (v' = v M), translation
 // in row 3; A.B = A applied first.
 #include "tta_port.h"
+#include "tta_addresses.h"
 
 #include <cmath>
 #include <cstdio>
@@ -114,7 +115,7 @@ namespace tta
             // The double buffer: a new frame id moves *(E+0xe0) to the other half.
             if (flip)
             {
-                const int16_t id = read16s(rdram, 0x35fc94);
+                const int16_t id = read16s(rdram, addr::pose_frame_id);
                 if (read16s(rdram, e + 0xe8) != id)
                 {
                     std::memcpy(rdram + ((e + 0xe8) & kMask), &id, 2);
@@ -236,6 +237,6 @@ namespace tta
     void installPose(bozo::port::Registry &registry)
     {
         if (!env("TTA_GAME_POSE")) // TTA_GAME_POSE=1: the game's own builder (VU0, scratchpad), for comparison
-            registry.registerFunction(0x133298, buildPose);
+            registry.registerFunction(addr::pose_build, buildPose);
     }
 }

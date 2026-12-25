@@ -96,6 +96,7 @@ import zlib
 from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tta_addresses  # noqa: E402
 import tta_textures as tex  # noqa: E402  (SCP container parser)
 
 MESH_TYPES = ('ter ', 'Cobj', 'scbm')
@@ -574,17 +575,16 @@ NAME_HASH = None  # (char map, weights) of 0x26ce88, read from the executable
 
 def load_name_hash(game):
     """0x26ce88: material name -> 64-bit texture id (chars 0-5 -> low word, 6-11 -> high word,
-    each the sum of map[c] * weight[i]; map at 0x378898, weights 1, 40, 40^2 ... at 0x3789c0)."""
+    each the sum of map[c] * weight[i]; its tables, name_hash_map and
+    name_hash_weights (1, 40, 40^2 ...), are where the release's table in recomp/regions says)."""
     global NAME_HASH
     import glob
     for path in sorted(glob.glob(os.path.join(game, 'SL[UE]S_*'))):
-        if os.path.basename(path).upper() != 'SLUS_210.27':
-            raise SystemExit('tta_meshes: the name hash tables\' addresses are only known for SLUS_210.27, not %s'
-                             % os.path.basename(path))
+        table = tta_addresses.for_elf(path)
+        cmap, weights = table.file_offset('name_hash_map'), table.file_offset('name_hash_weights')
         with open(path, 'rb') as f:
             e = f.read()
-        base = 0x110000 - 0x1000  # the executable's single PT_LOAD segment
-        NAME_HASH = (e[0x378898 - base:0x378898 - base + 256], struct.unpack_from('<6I', e, 0x3789c0 - base))
+        NAME_HASH = (e[cmap:cmap + 256], struct.unpack_from('<6I', e, weights))
         return
 
 

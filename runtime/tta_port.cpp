@@ -2,7 +2,8 @@
 #include "tta_port.h"
 
 #include "tta_audio.h"
-#include "tta_functions.h"
+#include "tta_addresses.h"
+#include "tta_originals.h"
 
 #include <algorithm>
 #include <atomic>
@@ -47,12 +48,12 @@ namespace tta
         // rand % entry+8 per combatant) then gave Berethor 100 instead of the PS2's 99 and the Nazgul took the first turn.
         void newlibRand(uint8_t *rdram, R5900Context *ctx, Runtime *)
         {
-            const uint32_t reent = read32(rdram, 0x37cd14);
+            const uint32_t reent = read32(rdram, addr::impure_ptr);
             uint32_t next = read32(rdram, reent + 0x58) * 1103515245u + 12345u;
             std::memcpy(rdram + ((reent + 0x58) & 0x1ffffffu), &next, 4);
             ctx->r[2].ud[0] = next & 0x7fffffffu;
             if (static const bool trace = std::getenv("TTA_RNG_TRACE") != nullptr; trace)
-                std::printf("[tta:rand] game frame %u from %x: %u%c", read32(rdram, 0x3b5720), ctx->r[31].uw[0], next & 0x7fffffffu, 10);
+                std::printf("[tta:rand] game frame %u from %x: %u%c", read32(rdram, addr::frame_counter), ctx->r[31].uw[0], next & 0x7fffffffu, 10);
             ctx->pc = ctx->r[31].uw[0];
         }
 
@@ -63,7 +64,7 @@ namespace tta
             const uint32_t ra = ctx->r[31].uw[0];
             static std::map<uint32_t, uint32_t> counts;
             static uint32_t window = 0;
-            const uint32_t now = read32(rdram, 0x3b5720) / 600;
+            const uint32_t now = read32(rdram, addr::frame_counter) / 600;
             if (now != window)
             {
                 std::printf("[tta:rng] game frames %u..%u:", window * 600, now * 600);
@@ -75,7 +76,7 @@ namespace tta
                 window = now;
             }
             ++counts[ra];
-            func_0x1ba9c8(rdram, ctx, rt);
+            orig::game_rng(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -96,7 +97,7 @@ namespace tta
         {
             const uint32_t ra = ctx->r[31].uw[0], mask = ctx->r[4].uw[0];
             static const bool trace = std::getenv("TTA_TIME_TRACE") != nullptr;
-            const uint32_t frame = read32(rdram, 0x3b5720);
+            const uint32_t frame = read32(rdram, addr::frame_counter);
             if (g_realTime && frame != g_timeFrame)
             {
                 g_timeFrame = frame;
@@ -109,7 +110,7 @@ namespace tta
                     const double hostFields = std::chrono::duration<double>(now - last).count() * 59.94;
                     const float cap = static_cast<float>(std::max(1.0, std::floor(hostFields + 0.5)) / 59.94);
                     float seconds;
-                    std::memcpy(&seconds, rdram + 0x3ba70c, 4);
+                    std::memcpy(&seconds, rdram + addr::frame_seconds, 4);
                     if (seconds > cap * 1.05f)
                     {
                         g_timeFactor = cap / seconds;
@@ -120,7 +121,7 @@ namespace tta
                 }
                 last = now;
             }
-            func_0x1dd4f8(rdram, ctx, rt);
+            orig::scaled_elapsed_time(rdram, ctx, rt);
             float value;
             std::memcpy(&value, &ctx->f[0], 4);
             if (g_timeFactor != 1.0f && value > 0.0f)
@@ -141,8 +142,8 @@ namespace tta
                     if (value > usual * 1.2f || value < usual * 0.8f)
                     {
                         float fields, field;
-                        std::memcpy(&fields, rdram + 0x35fcd8, 4);
-                        std::memcpy(&field, rdram + 0x3ba70c, 4);
+                        std::memcpy(&fields, rdram + addr::time_scale, 4);
+                        std::memcpy(&field, rdram + addr::frame_seconds, 4);
                         std::printf("[tta:time] game frame %u: step %.5f (usual %.5f) from %x; fields %.3f x %.5f, real time %d, factor %.3f%c",
                                     frame, value, usual, ra, fields, field, g_realTime ? 1 : 0, g_timeFactor, 10);
                     }
@@ -160,7 +161,7 @@ namespace tta
         void movieSkipRule(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0];
-            func_0x20d528(rdram, ctx, rt);
+            orig::movie_skip_rule(rdram, ctx, rt);
             if (g_skippableLogos && ctx->r[2].uw[0] == 0)
                 ctx->r[2].ud[0] = 1;
             ctx->pc = ra;
@@ -168,7 +169,7 @@ namespace tta
 
         void resetVu1State(uint8_t *rdram, R5900Context *ctx, Runtime *)
         {
-            const uint32_t base = read32(rdram, 0x3779b4);
+            const uint32_t base = read32(rdram, addr::vu1_state_struct);
             std::memset(rdram + ((base + 0x40) & 0x1ffffffu), 0, 7 * 4);
             ctx->pc = ctx->r[31].uw[0];
         }
@@ -190,13 +191,13 @@ namespace tta
         installTwoD(registry);
         installThreeD(registry);
         installPose(registry);
-        registry.registerFunction(0x21b348, resetVu1State);
-        registry.registerFunction(0x277b58, ipuInit);
-        registry.registerFunction(0x320428, newlibRand);
-        registry.registerFunction(0x20d528, movieSkipRule);
-        registry.registerFunction(0x1dd4f8, elapsedTime); // held to the host's time in real time; TTA_TIME_TRACE
+        registry.registerFunction(addr::vu1_state_reset, resetVu1State);
+        registry.registerFunction(addr::sce_ipu_init, ipuInit);
+        registry.registerFunction(addr::newlib_rand, newlibRand);
+        registry.registerFunction(addr::movie_skip_rule, movieSkipRule);
+        registry.registerFunction(addr::scaled_elapsed_time, elapsedTime); // held to the host's time in real time; TTA_TIME_TRACE
         if (std::getenv("TTA_RNG_TRACE"))
-            registry.registerFunction(0x1ba9c8, rngTrace);
+            registry.registerFunction(addr::game_rng, rngTrace);
         installDebug(registry); // 0x216118 (the graphics paths' wait) is its once-a-frame hook
     }
 }

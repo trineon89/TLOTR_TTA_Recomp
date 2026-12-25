@@ -437,6 +437,8 @@ disc (your ISO) ──► scripts/extract_iso.sh ──► game/ (SLUS_210.27, M
   `recomp/tta_symbols_reviewed.txt` adds the ones read from the code, each with its evidence
   (`tools/tta_rpc_names.py` pairs SIF RPC clients with their server and function number to help).
   Every named function BozoEngine knows is answered natively.
+- `recomp/regions/slus_210.27.txt` names every address of the game the port uses, one table per release. `runtime/` writes
+  `addr::<name>` (and `orig::<name>` for the recompiled function); `tools/tta_addresses.py` generates both at build time.
 - `runtime/tta_port.cpp` registers the port's overrides by address; `runtime/tta_audio.cpp` runs EA's sound driver
   in the engine's compiled-library host and connects it to the game (SIF commands, software registers).
 - Nothing derived from the disc is committed: the generated code and the compiled IRX are in `build/`.

@@ -7,6 +7,7 @@
 #include "bozo/host/free_host.h"
 #include "bozo/port.h"
 #include "bozo/render/renderer.h"
+#include "tta_addresses.h"
 #include "tta_audio.h"
 #include "tta_functions.h"
 #include "tta_host_profile.h"
@@ -479,7 +480,7 @@ int main(int argc, char **argv)
         {
             static uint32_t last = 0;
             uint32_t game = 0;
-            std::memcpy(&game, d.runtime().memory.ram() + 0x3b5720, 4);
+            std::memcpy(&game, d.runtime().memory.ram() + tta::addr::frame_counter, 4);
             if (game != last)
             {
                 last = game;
@@ -501,7 +502,7 @@ int main(int argc, char **argv)
         {
             static bool done = false;
             uint32_t game = 0;
-            std::memcpy(&game, d.runtime().memory.ram() + 0x3b5720, 4);
+            std::memcpy(&game, d.runtime().memory.ram() + tta::addr::frame_counter, 4);
             if (!done && game >= static_cast<uint32_t>(std::atoi(at)))
             {
                 done = true;
@@ -519,7 +520,7 @@ int main(int argc, char **argv)
             if (down && !held)
             {
                 uint32_t game = 0;
-                std::memcpy(&game, d.runtime().memory.ram() + 0x3b5720, 4);
+                std::memcpy(&game, d.runtime().memory.ram() + tta::addr::frame_counter, 4);
                 const std::string path = "build/ram_key_" + std::to_string(game) + ".bin";
                 if (FILE *out = std::fopen(path.c_str(), "wb"))
                 {
@@ -536,7 +537,7 @@ int main(int argc, char **argv)
         {
             // The game's own frame counter (0x3b5720) beside the host's: the TTA_*_DUMP probes key on the game's.
             uint32_t game = 0;
-            std::memcpy(&game, d.runtime().memory.ram() + 0x3b5720, 4);
+            std::memcpy(&game, d.runtime().memory.ram() + tta::addr::frame_counter, 4);
             std::printf("[tta] frame=%llu game=%u pc=%x cycles=%llu\n", (unsigned long long)f, game, ctx->pc,
                         (unsigned long long)d.now());
         }

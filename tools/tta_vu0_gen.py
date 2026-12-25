@@ -1,8 +1,9 @@
-"""tta_vu0_gen.py <SLUS_210.27> <out.cpp>: The Third Age's VU0 microprograms as native C++ for BozoEngine.
+"""tta_vu0_gen.py <boot executable> <out.cpp> <region table>: The Third Age's VU0 microprograms as native C++ for BozoEngine.
 
 The game starts them with VCALLMS; BozoEngine has no VU0 micro mode, so each entry becomes a function on the calling
 context's VU0 state (Registry::vu0Program). The microcode is read from the player's ELF (two images the game uploads
-with VIF MPG commands: A at file offset 0x249a84, pairs 0..329; B at 0x239d94, pairs 336..501) and translated pair by
+with VIF MPG commands: A pairs 0..329, B pairs 336..501, where the
+release's table in recomp/regions says) and translated pair by
 pair on BozoEngine's VU0 operations (bozo/ops_vu0.h, the same arithmetic as the macro instructions).
 
 Execution model, one pair a cycle:
@@ -16,19 +17,22 @@ Execution model, one pair a cycle:
 FMAC interlock stalls are not modelled (they do not change results, only the cycle count Q and the flags are timed on).
 Any instruction outside what TTA's two images use is refused, so a different image cannot be translated silently.
 """
+import pathlib
 import struct
 import sys
 
-IMAGES = [(0x249A84, "A"), (0x239D94, "B")]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import tta_addresses  # noqa: E402
+
 ENTRIES = [0x0, 0x38, 0x60, 0xD0, 0x178, 0x230, 0x498, 0x500, 0x690, 0x7D0, 0x870, 0x8F0, 0x9C0,
            0xA80, 0xB00, 0xBE0, 0xC28, 0xCC8, 0xD20, 0xD38, 0xDB0, 0xF10, 0xF50]
 FIELD = "xyzw"
 
 
-def load(path):
+def load(path, images):
     d = open(path, "rb").read()
     mem = {}
-    for offset, _ in IMAGES:
+    for _, offset in images:
         p = offset
         for _ in range(8):
             code = struct.unpack_from("<I", d, p)[0]
@@ -366,10 +370,10 @@ def emit(mem, out_path):
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 4:
         print(__doc__, file=sys.stderr)
         return 2
-    emit(load(sys.argv[1]), sys.argv[2])
+    emit(load(sys.argv[1], tta_addresses.load(sys.argv[3]).vu0_images), sys.argv[2])
     return 0
 
 

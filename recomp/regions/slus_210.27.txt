@@ -1,0 +1,206 @@
+# The Third Age's addresses in SLUS_210.27 (USA), by name: what runtime/ hooks, calls, compares and reads in the
+# game, and what the converters read from the executable. One table per release, named after its boot executable in
+# lower case, each with the same names. Read by tools/tta_addresses.py, which writes the runtime's constants.
+#
+#   function <name> <address>        a game function: addr::<name>, and its recompiled code orig::<name>
+#   return <name> <address>          an address inside a function: a caller's return address, or a place to go on at
+#   range <name> <address>           a bound of a code range callers are told apart by (rounded, not a function)
+#   data <name> <address>            game data
+#   load <address>                   the executable's one segment starts here, 0x1000 bytes into the file
+#   vu0_image <name> <file offset>   a VU0 microcode image in the executable (tools/tta_vu0_gen.py)
+#   module_entry <module> <offset>   a function of a sound module only reached through a pointer (tools/tta_bozo_audio.py)
+#
+# "guess": the purpose is read off the port's use of it, not known.
+
+region SLUS_210.27
+load 0x110000
+
+function battle_action 0x110e38 # battle action; hook sees instant-death results (one-hit cheats/infinite HP)
+function hp_apply_generic 0x11b288 # generic HP apply (damage trace only)
+function hp_apply_other 0x11b368 # second HP-change path (damage trace only)
+function pose_build 0x133298 # skeleton pose builder, replaced natively
+function anim_update 0x137800 # per-frame animation update (probe)
+function skeleton_record 0x13a260 # skeleton record of an entity (probe)
+function anim_sample 0x13ea30 # animation sampler (probe)
+function parse_argv 0x140670 # parses the game's argv into its option table
+function encounter_start 0x15b6c8 # encounter start by id (trace only)
+function battle_winner_check 0x161630 # battle winner check
+function menu_action_test 0x1658f8 # tests whether a button means a menu action (guess)
+function zone_update 0x178f38 # random-encounter zone update (trace only)
+function zone_message 0x17bc98 # encounter manager message (trace only)
+function start_encounter 0x17f040 # StartEncounter(id)
+function battle_hp_change 0x18bcd8 # battle HP change (infinite HP)
+function add_experience 0x18c7d0 # adds XP (XP multiplier)
+function recompute_maximums 0x18cef0 # recomputes maximum HP and AP from attributes
+function chapter_message 0x18f420 # chapter message handler; loads a map for warps
+function set_map_index 0x190130 # sets the map index
+function string_lookup 0x190a68 # localised string lookup
+function party_actor_by_index 0x194190 # party bag and index to actor
+function post_message 0x1aec98 # posts a game message; used for the menu sound
+function visual_entity_draw 0x1b1b18 # character (VisualEntity) draw
+function game_rng 0x1ba9c8 # the game's random generator (trace only)
+function load_resource 0x1babe8 # resource load; tracks textures and meshes
+function layout_string 0x1bbea0 # lays out one queued string
+function llobj_render 0x1bdbe8 # LLObj_Render, scene node render
+function scaled_elapsed_time 0x1dd4f8 # GetScaledElapsedTime
+function list_select 0x1f1a30 # moves a menu list's cursor to a box (guess)
+function list_refresh_box 0x1f1b78 # refreshes one box of a menu list (guess)
+function list_chosen 0x1f1be0 # returns the chosen box of a menu list (guess)
+function stats_details 0x1f3c00 # rebuilds the Stats page's details
+function menu_items_build 0x1f4278 # builds the pause menu's boxes
+function menu_party_refresh 0x1f4868 # refreshes the pause menu's party boxes (guess)
+function stats_attributes 0x1f4ad8 # rebuilds the Stats page's attribute list
+function menu_page_input 0x1fb7a8 # Menu page input
+function options_page_input 0x1feba8 # Options page input
+function movie_skip_rule 0x20d528 # movie skip rule by name
+function camera_setup 0x2111f8 # camera set-up
+function probe_211b10 0x211b10 # wrapped for the packet dump; purpose not documented (guess)
+function frame_swap 0x212478 # frame swap, the frame boundary
+function render_target_select 0x2132c8 # selects the render target and channel mask (guess)
+function gfx_paths_busy 0x216118 # graphics-path wait, the port's once-a-frame hook
+function chain_append 0x2163c8 # appends a block to the frame's DMA chain
+function chain_kick 0x216470 # ends and starts the frame's DMA chain
+function copy_qwords 0x216530 # the game's quadword memcpy
+function prims_draw 0x218910 # LLPrims_Draw, immediate primitives (HUD, trails, filters)
+function prims_strip 0x218fb8 # immediate strips for EA Apt's menus and HUD
+function texture_group_upload 0x219ca8 # texture group upload
+function shadow_invert_z 0x21a778 # shadow layer: inverts Z
+function shadow_clear_count 0x21aa88 # shadow layer: clears the count buffer
+function shadow_darken 0x21ae10 # shadow layer: darkening pass
+function shadow_restore_z 0x21b0f8 # shadow layer: restores Z
+function vu1_state_reset 0x21b348 # clears VU1 state words
+function water_ripple_helper 0x21c098 # runs with 0x21c420, generated image/microcode (guess)
+function water_ripple 0x21c420 # ripple simulation / generated VU data (the notes give both readings) (guess)
+function vu_block_upload 0x21d438 # uploads 14 quadwords to VU 0 (shadow probe)
+function skin_stream_build 0x21d9f8 # skinned part byte stream (render wrapper for the trace) (guess)
+function rings_draw 0x21e270 # shader type 11 rings
+function type11_entry0 0x21e5e8 # shader type 11 table entry +0 (trace wrapper) (guess)
+function type11_entry1 0x21e638 # shader type 11 table entry +4 (trace wrapper) (guess)
+function shader_cb_21ea08 0x21ea08 # shader-table callback, purpose not documented (trace wrapper) (guess)
+function shader_cb_21ea10 0x21ea10 # shader-table callback, purpose not documented (trace wrapper) (guess)
+function glows_around_a 0x21ea18 # runs around the glows' render (trace wrapper) (guess)
+function glows_around_b 0x21ea20 # runs around the glows' render (trace wrapper) (guess)
+function glows_entry13 0x21f010 # glows table entry 13 (packet dump)
+function glows_entry14 0x21f088 # glows table entry 14 (trace wrapper)
+function glows_render 0x21f980 # glows render (mist, light shafts, particles)
+function glows_entry16 0x21fce8 # glows table entry 16 (trace wrapper)
+function shader_cb_21fd30 0x21fd30 # shader-table callback, purpose not documented (trace wrapper) (guess)
+function shader_cb_21fe00 0x21fe00 # shader-table callback, purpose not documented (trace wrapper) (guess)
+function shader_cb_21ffe8 0x21ffe8 # shader-table callback, purpose not documented (trace wrapper) (guess)
+function type4_setup 0x2201a8 # shader type 4 set-up (trace wrapper)
+function type4_render 0x220330 # shader type 4 render (flames)
+function shader_cb_2204f0 0x2204f0 # shader-table callback, purpose not documented (trace wrapper) (guess)
+function shader_cb_2205c0 0x2205c0 # shader-table callback, purpose not documented (trace wrapper) (guess)
+function type0_render 0x2207a8 # shader type 0 render (ground, rocks, static objects)
+function type21_render 0x221178 # shader type 21 render (instanced terrain, trees)
+function type5_setup 0x221630 # shader type 5 per-frame set-up (trace wrapper)
+function type5_render 0x221760 # shader type 5 render
+function water_module_init 0x221928 # water module init (trace wrapper)
+function water_cb_221a10 0x221a10 # water module callback, purpose not documented (trace wrapper) (guess)
+function water_cb_221a18 0x221a18 # water module callback, purpose not documented (trace wrapper) (guess)
+function water_render 0x2221b8 # shader type 19 water render
+function water_layer_upload 0x2221c8 # water second-layer image upload
+function mist_animator 0x2236a0 # mist bank animator
+function skin_context_set_chr 0x2251b0 # sets the skin context (ChrCntl)
+function type18_render 0x2255d0 # shader type 18 render (shadow volumes)
+function skin_context_set 0x225920 # sets the skin context (VisualEntity)
+function skin_render 0x225fb0 # skinned character render
+function flare_occlusion 0x228118 # lens flare occlusion test
+function movie_upload 0x22af40 # movie picture upload
+function sfx_particles 0x22efa0 # Particle System render (chain audit only)
+function sfx_flare 0x232bd0 # Flare render (chain audit only)
+function sfx_233a90 0x233a90 # effect component render, component not named (chain audit only) (guess)
+function sfx_light_beam 0x236218 # LightBeam render (chain audit only)
+function sfx_239918 0x239918 # effect component render, component not named (chain audit only) (guess)
+function sfx_visual_object 0x23e4d8 # Visual Object render (chain audit only)
+function sfx_screen 0x23fdb8 # Screen render (chain audit only)
+function sfx_241290 0x241290 # effect component render, component not named (chain audit only) (guess)
+function sfx_245008 0x245008 # effect component render, component not named (chain audit only) (guess)
+function sce_ipu_init 0x277b58 # sceIpuInit
+function apt_text_canvas 0x2c80e8 # EA Apt text canvas upload
+function apt_binding_read 0x2d2190 # ActionScript read of a bound variable (trace / forced value)
+function apt_root 0x2d3920 # EA Apt root object (guess)
+function apt_set_number 0x2d51f8 # sets a number at an Apt path
+function apt_get_number 0x2d53e0 # reads a number at an Apt path
+function apt_call 0x2d5970 # calls an Apt function
+function apt_set_value 0x2d6f98 # sets a value at an Apt path
+function apt_resolve 0x2d8950 # resolves an Apt path to its value
+function newlib_rand 0x320428 # newlib rand
+function sce_sif_send_cmd 0x32a748 # sceSifSendCmd
+function isce_sif_send_cmd 0x32a788 # isceSifSendCmd
+function options_vector_resize 0x337850 # resize of the Options rows vector
+function menu_vector_resize 0x338cc0 # resize of the menu boxes vector
+
+return ret_join_level_xp 0x16ab7c # return address: XP given to level up a joining member (multiplier skipped)
+return ret_highlight_clear 0x1c1d34 # return address: frame alpha cleared before a highlight
+return ret_frame_end_copy 0x1c3734 # return address: frame end's copy of VU1 statistics
+return resume_frame_end 0x1c3770 # place the frame end resumes at, past its VU1 stores
+return ret_stats_help 0x1f4d7c # return address: lookup of the Stats page's help line
+return ret_movie_sprite 0x22b5ec # return address: the movie's own sprite draw
+
+range range_filters_begin 0x1c0000 # start of the screen-filter code range (rounded bound)
+range range_filters_end 0x1d3000 # end of the screen-filter code range (rounded bound)
+range range_apt_begin 0x2c0000 # start of EA Apt's code range (rounded bound)
+range range_apt_end 0x310000 # end of EA Apt's code range (rounded bound)
+
+data entity_database 0x35b750 # pointer to the entity (item) database
+data map_index 0x35bd0c # current map index
+data ui_vram_slot 0x35d58c # pointer to the UI's video-memory slot
+data shader_type_table 0x35f690 # shader type table (trace only)
+data pose_frame_id 0x35fc94 # frame id that flips the pose double buffer
+data time_scale 0x35fcd8 # global time scale (time trace)
+data flare_records 0x36b228 # pointer to the lens flare records
+data render_context 0x36f350 # pointer to the render context
+data swap_no_vsync 0x36f35c # flag: frame swap skips its vsync
+data draw_state 0x36f850 # pointer to the draw state (LLDisSt)
+data prims_state 0x36f870 # pointer to the immediate-primitive state
+data shadow_default_light 0x377990 # default shadow light vector
+data shadow_strength 0x3779a0 # default shadow strength
+data vu1_state_struct 0x3779b4 # pointer to the structure with VU1 state words
+data shine_scale_a 0x377a84 # shine layer scale (frame report)
+data shine_scale_b 0x377a88 # shine layer scale (frame report)
+data shine_colour_r 0x377a90 # shine layer colour (frame report)
+data shine_colour_g 0x377a94 # shine layer colour, next word (frame report) (guess)
+data shine_colour_b 0x377a98 # shine layer colour, next word (frame report) (guess)
+data apt_text_manager 0x37c490 # pointer to EA Apt's text manager
+data impure_ptr 0x37cd14 # newlib _impure_ptr
+data str_empty 0x3852c0 # the game's string ""
+data str_ia 0x389608 # the game's string "ia"
+data str_a 0x38bcc8 # the game's string "a"
+data str_istats 0x38c410 # the game's string "iStats"
+data str_update_ability 0x38c430 # the game's string "UpdateAbilityItems"
+data action_context 0x3a1900 # battle action context
+data game_state 0x3a5294 # game state (5 film, 6 exploring, 3 battle)
+data combatant_count 0x3a5a2c # number of combatants
+data combatants 0x3a5a30 # combatant list
+data party_bag 0x3a5bd0 # party manager, starts with the item bag
+data party_list 0x3a6e50 # party list
+data roster_count 0x3a6e54 # party roster count (party_list + 4)
+data pause_menu 0x3b27f0 # pause menu object
+data frame_counter 0x3b5720 # game frame counter
+data frame_field 0x3b5724 # field parity of the frame
+data dma_chain 0x3b5be8 # frame DMA chain object
+data packet_pointer 0x3b5bf8 # packet write pointer (packet dump)
+data dma_chain_status 0x3b5c08 # chain status {count, busy ..}
+data top_mode 0x3ba700 # top-level game mode (state trace)
+data frame_seconds 0x3ba70c # measured seconds of the frame
+data menu_skill_list 0x3d533c # current actor's Spirit Powers list (test switch)
+data option_table 0x3d70b0 # command-line option table
+data map_records 0x3dff84 # pointer to the map's entity records
+data pad_buttons 0x3f6950 # port 1 pad buttons
+data ring_strips 0x403718 # ring strip table (address, size)
+data water_sine 0x403788 # quarter-wave sine table
+data skin_context 0x403a60 # pointer to the current skin context
+data apt_stack 0x418e38 # EA Apt ActionScript stack
+data apt_undefined 0x41a038 # EA Apt undefined value
+data sif_packet_buffer 0x41af40 # SIF command packet buffer
+data sif_command_data 0x41b018 # libsif command data
+data name_hash_map 0x378898 # character map of the material name hash (tools)
+data name_hash_weights 0x3789c0 # weights of the material name hash (tools)
+
+vu0_image A 0x249a84
+vu0_image B 0x239d94
+
+# Thread bodies and callbacks: each was named by a "no compiled IRX target" failure and read in the module's code.
+module_entry AUDIOPF 0x0
+module_entry AUDIOPF 0x129c
