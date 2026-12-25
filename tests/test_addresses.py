@@ -35,6 +35,7 @@ class AddressTests(unittest.TestCase):
             self.assertEqual(path.name, table.region.lower() + '.txt')
             self.assertEqual(set(table.names), names, path.name)
             self.assertEqual([name for name, _ in table.vu0_images], ['A', 'B'])
+            self.assertEqual(table.video, 'pal' if path.name.startswith('sles') else 'ntsc', path.name)
 
     def test_the_header_of_the_runtime_is_written(self):
         with tempfile.TemporaryDirectory() as out:
@@ -42,6 +43,13 @@ class AddressTests(unittest.TestCase):
                            check=True)
             self.assertIn('uint32_t frame_counter = 0x3b5720u;', Path(out, 'tta_addresses.h').read_text())
             self.assertIn('auto llobj_render = &func_0x1bdbe8;', Path(out, 'tta_originals.h').read_text())
+
+    def test_the_video_standard_is_written(self):
+        for video, pal in (('ntsc', 'false'), ('pal', 'true')):
+            header = tta_addresses.addresses_header(self.table(f'region X\nvideo {video}\n'))
+            self.assertIn(f'inline constexpr bool pal = {pal};', header)
+        with self.assertRaises(tta_addresses.TableError):
+            tta_addresses.addresses_header(self.table('region X\n'))
 
     def test_every_hook_is_an_override(self):
         calls = set()
@@ -66,7 +74,7 @@ class AddressTests(unittest.TestCase):
 
     def test_a_broken_table_is_refused(self):
         for bad in ('function a 0x1\nfunction a 0x2', 'function a 0x1\ndata b 0x1', 'function a', 'function a -',
-                    'thing a 0x1', 'data a 0x1 0x2'):
+                    'thing a 0x1', 'data a 0x1 0x2', 'video', 'video secam'):
             with self.subTest(bad), self.assertRaises(tta_addresses.TableError):
                 self.table('region X\n' + bad + '\n')
 

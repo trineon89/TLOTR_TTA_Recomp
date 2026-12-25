@@ -1661,6 +1661,13 @@ Boots 55-69 on the way there; boot 69 reaches the title screen with every defaul
   faces turned, in 1 volume of 5 in the first battle. shadowHoldsBetween now keeps such a volume at the newest frame.
   The full cure is the engine's: two-sided stencil by the drawn winding, with depth clamping.
 
+- **PAL: 50 Hz and 512 lines** (2026-12-25, the German disc). The two executables compared: the game's step is its vblanks
+  times 1/50 s (0x1a03d4; the USA one 1/59.94), its limiter waits for the next vblank 5,898,240 cycles on (0x212930;
+  4,920,120), its one sceGsResetGraph asks for PAL (0x212630), its screen is 512 x 512 (0x2125ec; 512 x 448) and its movies
+  are 25 pictures a second. The animations keep 59.94 (their data's own rate). The address tables' `video` line gives the
+  runtime all of it (tta_port.h: kFieldRate, kFrameRate, kScreenLines, kSecondFbp). The double buffer's second half moves
+  with the height, FBP 0x80: read as 0x70, every other frame counted as an off-screen target.
+
 ## Open
 
 On BozoEngine (reviewed 2026-11-21; the PS2Recomp-era items, the GS rasterizer, the VU1 AOT, the fork branches,

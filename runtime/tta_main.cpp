@@ -134,7 +134,7 @@ namespace
 int main(int argc, char **argv)
 {
     bozo::host::FreeOptions options;
-    options.framePeriodCycles = 294912000 / 60;
+    options.framePeriodCycles = 294912000 / tta::kFrameRate;
     options.elf = TTA_DEFAULT_ELF;
     options.symbolMap = TTA_SYMBOL_MAP;
     options.iso = TTA_DEFAULT_ISO;
@@ -292,7 +292,7 @@ int main(int argc, char **argv)
         windowOptions.videoSettings = true;
     }
     // TTA_FRAME_RATE=<n> (or monitor): the window's frame rate in any window run, scripted ones included (the video
-    // settings' frame rate otherwise); above the game's 60 the frames between are drawn interpolated (tta_3d.cpp keys
+    // settings' frame rate otherwise); above the game's 60 (PAL 50) the frames between are drawn interpolated (tta_3d.cpp keys
     // the 3D draws). Not with TTA_DETERMINISTIC's lockstep.
     if (const char *rate = std::getenv("TTA_FRAME_RATE"); rate && *rate && window)
     {
@@ -437,6 +437,9 @@ int main(int argc, char **argv)
     if (!host.setUp(d, tta_external_table, tta_external_count, &registry, error))
         return fail(error);
     bozo::app::FramePacer pacer;
+    // The pacer's own cap is 60 (PS2X_FRAME_CAP overrides it).
+    if (tta::kFrameRate != 60u && !std::getenv("PS2X_FRAME_CAP"))
+        pacer.setCap(tta::kFrameRate);
     pacer.setPaced(window && !deterministic);
     // Exact captures (TTA_DETERMINISTIC with --capture-frame): the game thread holds at the end of each capture frame
     // until the window has captured that picture. Unpaced, the window otherwise presented whenever it came round, and
@@ -579,7 +582,7 @@ int main(int argc, char **argv)
     const bool sound = window && (!scripted || std::getenv("TTA_SCRIPTED_SOUND"));
     host.onAudio = [&](uint64_t frame, const int16_t *pcm, size_t count)
     {
-        // TTA_AUDIO_RATE=1: the sound made, every 60 game frames: frames, samples, wall time (probe).
+        // TTA_AUDIO_RATE=1: the sound made, every second of game frames: frames, samples, wall time (probe).
         if (static const bool rate = std::getenv("TTA_AUDIO_RATE") != nullptr; rate)
         {
             static uint64_t firstFrame = frame, samples = 0, calls = 0, biggest = 0;
@@ -588,14 +591,14 @@ int main(int argc, char **argv)
             samples += count;
             ++calls;
             biggest = std::max<uint64_t>(biggest, count);
-            if (frame - firstFrame >= 60)
+            if (frame - firstFrame >= tta::kFrameRate)
             {
                 const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
                 std::fprintf(stderr, "[audio-rate] frames %llu..%llu: %llu samples in %llu calls (largest %llu), %.0f ms wall: %.0f per game second, %.0f per wall second%c",
                              (unsigned long long)firstFrame, (unsigned long long)frame, (unsigned long long)samples,
                              (unsigned long long)calls, (unsigned long long)biggest, ms,
-                             samples * 60.0 / double(frame - firstFrame), samples * 1000.0 / ms, 10);
-                // A movie's pictures given to the game in the same time (29.97 a second when it keeps pace).
+                             samples * double(tta::kFrameRate) / double(frame - firstFrame), samples * 1000.0 / ms, 10);
+                // A movie's pictures given to the game in the same time (29.97 a second when it keeps pace, PAL 25).
                 const uint32_t now = host.libraries().mpeg.delivered;
                 if (now < pictures) // a new movie: its count starts again
                     pictures = 0;

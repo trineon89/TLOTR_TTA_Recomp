@@ -4,6 +4,7 @@
 #include "bozo/render/renderer.h"
 #include "bozo/render/texture.h"
 #include "bozo/state.h"
+#include "tta_addresses.h"
 
 #include <cstdlib>
 #include <functional>
@@ -29,6 +30,19 @@ namespace tta
         return at->second;
     }
 
+    // The release's video standard (the address table's video line). NTSC: 59.94 fields a second, a frame of 512 x 448,
+    // the double buffer's second half at FBP 0x70. PAL (the German disc, 50 Hz only: its one sceGsResetGraph asks for
+    // PAL): the game's step is vblanks / 50 and its frame 512 x 512, the second half at FBP 0x80. The frame is centred on
+    // 2048 in the GS's space, 1792..2304 across.
+    inline constexpr double kFieldRate = release::pal ? 50.0 : 59.94;
+    inline constexpr uint32_t kFrameRate = release::pal ? 50u : 60u; // what the window build holds the game to
+    inline constexpr uint32_t kScreenLines = release::pal ? 512u : 448u;
+    inline constexpr float kScreenHeight = static_cast<float>(kScreenLines);
+    inline constexpr float kScreenTop = 2048.0f - kScreenHeight * 0.5f, kScreenBottom = 2048.0f + kScreenHeight * 0.5f;
+    inline constexpr uint32_t kSecondFbp = kScreenLines / 4u; // 512 pixels of 4 bytes a line, in 8 KB pages
+    // An FBP of the displayed frame's double buffer, not an off-screen target.
+    constexpr bool isFrameBuffer(uint32_t fbp) { return fbp == 0u || fbp == kSecondFbp; }
+
     // The Third Age's overrides on BozoEngine (tta_port.cpp).
     void install(Runtime &runtime, bozo::port::Registry &registry);
 
@@ -51,7 +65,7 @@ namespace tta
     std::shared_ptr<const bozo::render::Texture> textureAtPlace(uint32_t tbp0, uint32_t psm);
     // TBP0 is one of the screen filters' render targets (tta_2d.cpp: a frame address the game drew into this session).
     bool isRenderTarget(uint32_t tbp0);
-    // The frame buffer the scene is being drawn into (FBP 0 or 0x70), as the 3D draws see it: tta_2d.cpp's screen
+    // The frame buffer the scene is being drawn into (FBP 0 or kSecondFbp), as the 3D draws see it: tta_2d.cpp's screen
     // filters tell the frame being built from the other half of the double buffer by it.
     void noteSceneFbp(uint32_t fbp);
     // A one-frame report (F10 in the window build): the next game frame logs every character draw's mode, fade, sections
@@ -135,7 +149,7 @@ namespace tta
         m.target = kHighlightMask;
         m.frameDepth = true;
         m.frameWidth = 512u;
-        m.frameHeight = 448u;
+        m.frameHeight = kScreenLines;
         m.blend = bozo::render::Material::Blend::AlphaOnly;
         m.gsBlend = false;
         m.colourMask = 0xfu;

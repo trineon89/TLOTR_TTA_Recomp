@@ -6,6 +6,7 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ### Added
 - The German disc (PAL, SLES-52803) is recognised. It is not playable yet, and the launcher says so when you select it. The USA disc works as before.
+- The German game runs at its own 50 frames a second, with the picture at its full PAL height (512 lines). Set the frame rate to the monitor's to have frames drawn between them.
 
 ## [0.1.13] - 2026-12-22
 

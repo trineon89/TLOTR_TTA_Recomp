@@ -1349,10 +1349,10 @@ namespace tta
 
         void drawFor(const uint8_t *rdram, uint32_t node)
         {
-            // Only the passes into the displayed frame (FBP 0 / 0x70, the draw state's FRAME_1 at DS+0x150): an
+            // Only the passes into the displayed frame (FBP 0 / kSecondFbp, the draw state's FRAME_1 at DS+0x150): an
             // off-screen pass has its own camera and target (not drawn yet).
             const uint32_t ds = read32(rdram, addr::draw_state), fbp = read32(rdram, ds + 0x150) & 0x1ffu;
-            if (fbp != 0 && fbp != 0x70)
+            if (!isFrameBuffer(fbp))
             {
                 count(rdram, g_offscreen);
                 return;
@@ -1770,11 +1770,11 @@ namespace tta
                             static_cast<unsigned long long>(read64(rdram, ds + 0x100)));
                 std::fflush(stdout);
             }
-            // Only the passes into the displayed frame (FBP 0 / 0x70): a character is also drawn into off-screen targets
+            // Only the passes into the displayed frame (FBP 0 / kSecondFbp): a character is also drawn into off-screen targets
             // (shadows, reflections) with other cameras.
             {
                 const uint32_t ds = read32(rdram, addr::draw_state), fbp = read32(rdram, ds + 0x150) & 0x1ffu;
-                if (fbp != 0 && fbp != 0x70)
+                if (!isFrameBuffer(fbp))
                     return;
             }
             const uint32_t record = read32(rdram, node);
@@ -2953,7 +2953,7 @@ namespace tta
             }
             const std::span<QueuedShadow> queued(g_shadowQueue.data(), g_shadowCount);
             static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            // The whole GS window (TTA draws to 1792..2304 x 1824..2272).
+            // The whole GS window (TTA draws to 1792..2304 x kScreenTop..kScreenBottom).
             const auto wholeScreen = [&](const bozo::render::Material &material, uint32_t rgba)
             {
                 bozo::render::Vertex q[6];
@@ -2961,7 +2961,7 @@ namespace tta
                 for (int k = 0; k < 6; ++k)
                 {
                     q[k].x = 1792.0f + corners[k][0] * 512.0f;
-                    q[k].y = 1824.0f + corners[k][1] * 448.0f;
+                    q[k].y = kScreenTop + corners[k][1] * kScreenHeight;
                     q[k].z = 0.0f;
                     q[k].rgba = rgba;
                 }
@@ -3155,7 +3155,7 @@ namespace tta
             const uint32_t ds = read32(rdram, addr::draw_state);
             {
                 const uint32_t fbp = read32(rdram, ds + 0x150) & 0x1ffu;
-                if (fbp != 0 && fbp != 0x70)
+                if (!isFrameBuffer(fbp))
                     return;
             }
             // view -> world: the inverse of the (affine) camera matrix (column-major, translation in m[12..14]).
@@ -3320,7 +3320,7 @@ namespace tta
             const auto c = [&](int q, int i) { return readFloat(rdram, packet + 0x10u + static_cast<uint32_t>(q - 24) * 16u + i * 4u); };
             const uint32_t ds = read32(rdram, addr::draw_state);
             const uint32_t fbp = read32(rdram, ds + 0x150) & 0x1ffu;
-            if (fbp != 0 && fbp != 0x70)
+            if (!isFrameBuffer(fbp))
             {
                 ++g_glowOtherFbp;
                 return;
@@ -3596,14 +3596,14 @@ namespace tta
                             aspect);
             if (g_glowDump)
             {
-                // Coverage on screen (the 512 x 448 frame at 1792, 1824): each triangle clipped to it, in screens.
+                // Coverage on screen (the frame at 1792, kScreenTop): each triangle clipped to it, in screens.
                 double area = 0.0;
                 for (size_t t = 0; t + 2 < triangles.size(); t += 3)
                 {
                     std::vector<std::pair<float, float>> poly = {{triangles[t].x, triangles[t].y},
                                                                  {triangles[t + 1].x, triangles[t + 1].y},
                                                                  {triangles[t + 2].x, triangles[t + 2].y}};
-                    const float lims[4] = {1792.0f, 2304.0f, 1824.0f, 2272.0f};
+                    const float lims[4] = {1792.0f, 2304.0f, kScreenTop, kScreenBottom};
                     for (int e = 0; e < 4 && !poly.empty(); ++e)
                     {
                         const int k = e / 2;
@@ -3638,7 +3638,7 @@ namespace tta
                     }
                     area += std::fabs(a) / 2.0;
                 }
-                std::printf("[tta:glow]   coverage %.2f screens\n", area / (512.0 * 448.0));
+                std::printf("[tta:glow]   coverage %.2f screens\n", area / (512.0 * kScreenHeight));
             }
         }
 
@@ -4178,7 +4178,7 @@ namespace tta
             if (!env("TTA_NO_MIST") && mask == 0 && geometry)
             {
                 const uint32_t ds = read32(rdram, addr::draw_state), fbp = read32(rdram, ds + 0x150) & 0x1ffu;
-                if (fbp == 0 || fbp == 0x70)
+                if (isFrameBuffer(fbp))
                 {
                     std::vector<MistStreamVertex> stream;
                     mistPacketColours(rdram, outBuffer, ctx->r[2].uw[0], &stream);

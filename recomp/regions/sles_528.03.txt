@@ -4,6 +4,7 @@
 # "guess": the purpose is read off the port's use of it, not known.
 
 region SLES_528.03
+video pal
 load 0x110000
 
 function battle_action 0x110e38 # battle action; hook sees instant-death results (one-hit cheats/infinite HP)

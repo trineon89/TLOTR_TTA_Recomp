@@ -2,7 +2,7 @@
 """tta_addresses.py <region table> <runtime dir> <out dir>: the game's addresses in one release, for the runtime.
 
 Reads recomp/regions/<boot executable, lower case>.txt (its header says how a line reads) and writes, in <out dir>:
-- tta_addresses.h: tta::addr::<name>, every address of the table;
+- tta_addresses.h: tta::addr::<name>, every address of the table, and tta::release::pal, its video standard;
 - tta_originals.h: tta::orig::<name>, the recompiled code of every function runtime/*.cpp names so.
 A file is only written when it changes. A name the runtime uses and the table does not have is an error.
 
@@ -27,6 +27,7 @@ class Table:
         self.path = pathlib.Path(path)
         self.region = None          # the boot executable's name
         self.load = None            # the segment's address
+        self.video = None           # ntsc or pal
         self.names = {}             # name -> (kind, address, comment)
         self.vu0_images = []        # (name, file offset)
         self.module_entries = {}    # module -> [offset]
@@ -73,6 +74,10 @@ def load(path):
                 table.names[name] = (kind, value, comment.strip())
             elif kind == "region":
                 table.region, = values
+            elif kind == "video":
+                table.video, = values
+                if table.video not in ("ntsc", "pal"):
+                    raise ValueError
             elif kind == "load":
                 table.load = int(*values, 16)
             elif kind == "vu0_image":
@@ -116,7 +121,11 @@ def header(table, lines, include=None):
 
 
 def addresses_header(table):
-    lines = ["namespace tta::addr", "{"]
+    if table.video is None:
+        raise TableError(f"{table.path.name}: no video line")
+    lines = ["namespace tta::release", "{",
+             f"    inline constexpr bool pal = {str(table.video == 'pal').lower()};", "}", "",
+             "namespace tta::addr", "{"]
     lines += [f"    inline constexpr uint32_t {name} = 0x{value:x}u;" + (f" // {comment}" if comment else "")
               for name, (_, value, comment) in table.names.items()]
     return header(table, lines + ["}"])

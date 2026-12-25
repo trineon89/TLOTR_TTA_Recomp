@@ -336,7 +336,7 @@ namespace tta
             float width = 0.0f, height = 0.0f;
         };
         std::map<uint32_t, Target> g_targets;
-        uint32_t g_frameFbp = 0; // the frame buffer the scene is drawn into this frame (0 or 0x70)
+        uint32_t g_frameFbp = 0; // the frame buffer the scene is drawn into this frame (0 or kSecondFbp)
 
         uint8_t targetFor(uint32_t fbp)
         {
@@ -758,7 +758,7 @@ namespace tta
                            test = read64(rdram, ds + 0x140), frameReg = read64(rdram, ds + 0x150),
                            tex0 = read64(rdram, ds + 0x1a0);
             const bool textured = (prmode & 0x10u) != 0, blended = (prmode & 0x40u) != 0;
-            // Only the displayed frame, double-buffered at FBP 0 and 0x70 (512 x 448 x 4 bytes = 0x70 pages): the
+            // Only the displayed frame, double-buffered at FBP 0 and kSecondFbp (NTSC: 512 x 448 x 4 bytes = 0x70 pages): the
             // off-screen targets (FBP 0x1c0: the menus' blurred background) are not drawn yet.
             const uint32_t fbp = frameReg & 0x1ffu;
             // Off-screen targets (FBP 0x1c0: the screen filters' 256 x 256 image, 0x1c0d34 .. 0x1ce4d4; the menus' blurred
@@ -767,7 +767,7 @@ namespace tta
             // them as before.
             uint8_t target = 0;
             float targetWidth = 0.0f, targetHeight = 0.0f;
-            if (fbp != 0 && fbp != 0x70)
+            if (!isFrameBuffer(fbp))
             {
                 if (traceLevel() >= 2)
                     std::printf("[tta:2d] frame %u: target FBP %x (FBW %u PSM %x) type %u n %u from %x tex %d TBP0 %x\n",
@@ -904,7 +904,7 @@ namespace tta
                     x1 = std::fmax(x1, q.x);
                     y1 = std::fmax(y1, q.y);
                 }
-                return x0 <= 1793.0f && y0 <= 1825.0f && x1 >= 2303.0f && y1 >= 2271.0f;
+                return x0 <= 1793.0f && y0 <= kScreenTop + 1.0f && x1 >= 2303.0f && y1 >= kScreenBottom - 1.0f;
             }();
             if (frame(rdram) != g_maskFrame)
             {
@@ -918,8 +918,8 @@ namespace tta
             {
                 bozo::render::Material clear = highlightMaskMaterial(bozo::render::Material{});
                 clear.depthTest = false;
-                const bozo::render::Vertex corner[4] = {{1792.0f, 1824.0f, 0.0f}, {2304.0f, 1824.0f, 0.0f},
-                                                        {1792.0f, 2272.0f, 0.0f}, {2304.0f, 2272.0f, 0.0f}};
+                const bozo::render::Vertex corner[4] = {{1792.0f, kScreenTop, 0.0f}, {2304.0f, kScreenTop, 0.0f},
+                                                        {1792.0f, kScreenBottom, 0.0f}, {2304.0f, kScreenBottom, 0.0f}};
                 bozo::render::Vertex quad[6] = {corner[0], corner[1], corner[2], corner[1], corner[3], corner[2]};
                 for (auto &q : quad)
                     q.rgba = 0;
@@ -935,7 +935,7 @@ namespace tta
             {
                 const float x0 = std::fmin(points[0].x, points[1].x), x1 = std::fmax(points[0].x, points[1].x);
                 const float y0 = std::fmin(points[0].y, points[1].y), y1 = std::fmax(points[0].y, points[1].y);
-                if (x0 <= 1792.0f + 1.0f && y0 <= 1824.0f + 1.0f && x1 >= 2304.0f - 1.0f && y1 >= 2272.0f - 1.0f)
+                if (x0 <= 1792.0f + 1.0f && y0 <= kScreenTop + 1.0f && x1 >= 2304.0f - 1.0f && y1 >= kScreenBottom - 1.0f)
                 {
                     (flushDraws(), bozo::render::Renderer::instance()).setClearColour(points[1].rgba & 0xffffffu);
                     return count(rdram, false);
@@ -990,11 +990,11 @@ namespace tta
             {
                 const uint32_t tbp0 = tex0 & 0x3fffu;
                 const float texW = static_cast<float>(1u << ((tex0 >> 26) & 0xfu)), texH = static_cast<float>(1u << ((tex0 >> 30) & 0xfu));
-                if (tbp0 == g_frameFbp * 32u || tbp0 == 0u || tbp0 == 0x70u * 32u)
+                if (tbp0 == g_frameFbp * 32u || tbp0 == 0u || tbp0 == kSecondFbp * 32u)
                 {
                     source = tbp0 == g_frameFbp * 32u ? 0 : bozo::render::Material::kPreviousFrame;
                     scaleU = texW / 512.0f;
-                    scaleV = texH / 448.0f;
+                    scaleV = texH / kScreenHeight;
                 }
                 else if (const auto at = g_targets.find(tbp0 / 32u); at != g_targets.end() && tbp0 % 32u == 0u)
                 {
@@ -1156,7 +1156,7 @@ namespace tta
                 if (!env("TTA_NO_HALF_PIXEL") && (noEdgeSnap || !filterSprite))
                     for (auto &q : triangles)
                     {
-                        const bool edgeX = q.x == 1792.0f, edgeY = q.y == 1824.0f;
+                        const bool edgeX = q.x == 1792.0f, edgeY = q.y == kScreenTop;
                         q.x += 0.5f;
                         q.y += 0.5f;
                         if (!target && !noEdgeSnap)
@@ -1164,14 +1164,14 @@ namespace tta
                             if (edgeX)
                                 q.x = 1792.0f;
                             if (edgeY)
-                                q.y = 1824.0f;
+                                q.y = kScreenTop;
                         }
                     }
                 if (target)
                     for (auto &q : triangles)
                     {
                         q.x = 1792.0f + (q.x - (2048.0f - targetWidth * 0.5f)) * 512.0f / targetWidth;
-                        q.y = 1824.0f + (q.y - (2048.0f - targetHeight * 0.5f)) * 448.0f / targetHeight;
+                        q.y = kScreenTop + (q.y - (2048.0f - targetHeight * 0.5f)) * kScreenHeight / targetHeight;
                     }
                 material.target = target;
                 // A filter pass back into the frame with the scene's depth test (ZTE, ZTST GEQUAL / GREATER) keeps it: the
@@ -1185,7 +1185,7 @@ namespace tta
                     material.depthWrite = false;
                 }
                 material.frameWidth = 512u;
-                material.frameHeight = 448u;
+                material.frameHeight = kScreenLines;
                 // A plain sprite into the frame keeps FRAME's write mask (FBMSK), as on the GS: the spells' tint leaves the
                 // frame's alpha alone (0xff000000).
                 if (filterSprite)
@@ -1270,7 +1270,7 @@ namespace tta
                 material.depthGreater = zTest == 3u;
                 material.depthWrite = ((read64(rdram, ds + 0x120) >> 32) & 1u) == 0; // ZBUF_1.ZMSK
                 material.frameWidth = 512u;
-                material.frameHeight = 448u;
+                material.frameHeight = kScreenLines;
                 if (widescreen())
                     for (auto &q : triangles)
                         q.x = wideX(q.x);
@@ -1291,14 +1291,14 @@ namespace tta
                 const uint64_t scissor = read64(rdram, read32(rdram, addr::draw_state) + 0x110);
                 const float sx0 = 1792.0f + static_cast<float>(scissor & 0x7ffu),
                             sx1 = 1792.0f + static_cast<float>((scissor >> 16) & 0x7ffu) + 1.0f,
-                            sy0 = 1824.0f + static_cast<float>((scissor >> 32) & 0x7ffu),
-                            sy1 = 1824.0f + static_cast<float>((scissor >> 48) & 0x7ffu) + 1.0f;
+                            sy0 = kScreenTop + static_cast<float>((scissor >> 32) & 0x7ffu),
+                            sy1 = kScreenTop + static_cast<float>((scissor >> 48) & 0x7ffu) + 1.0f;
                 if (traceLevel() >= 7 && (points[0].rgba & 0xffffffu) == 0x31492bu)
                     std::printf("[tta:2d] scissor %llx -> (%.0f,%.0f)-(%.0f,%.0f), DS+0x1f0 %llx frame %llx\n",
                                 static_cast<unsigned long long>(scissor), sx0, sy0, sx1, sy1,
                                 static_cast<unsigned long long>(test), static_cast<unsigned long long>(alpha),
                                 static_cast<unsigned long long>(frameReg));
-                if (sx0 > 1792.0f || sy0 > 1824.0f || sx1 < 2304.0f || sy1 < 2272.0f)
+                if (sx0 > 1792.0f || sy0 > kScreenTop || sx1 < 2304.0f || sy1 < kScreenBottom)
                     triangles = clipTriangles(triangles, sx0, sy0, sx1, sy1);
             }
             if (triangles.empty())
@@ -1314,7 +1314,7 @@ namespace tta
                     // Cut to the 4:3 screen first: what the game parks just off it (the battle menu's panels slid
                     // out to the left) stays hidden instead of showing in the side bands.
                     if (lo->x < 1792.0f || hi->x > 2304.0f)
-                        triangles = clipTriangles(triangles, 1792.0f, 1824.0f, 2304.0f, 2272.0f);
+                        triangles = clipTriangles(triangles, 1792.0f, kScreenTop, 2304.0f, kScreenBottom);
                     for (auto &q : triangles)
                         q.x = wideX(q.x);
                 }
@@ -1342,7 +1342,7 @@ namespace tta
     // Sauron in Moria, the first battle's swirl: glows with Z ALWAYS, rendered after EA Apt's HUD) cover the HUD on the
     // console, and the screen filters and letterbox bars run over both. So the overlay's draws are held, and the first 3D
     // draw after them (the draw queue's push) puts them into the 3D frame's list as they are, under it: no depth, the
-    // overlay's clamped textures, the frame's 512 x 448. TTA_HUD_OVER_ALL=1 for the old way (the HUD always the overlay).
+    // overlay's clamped textures, the frame's size. TTA_HUD_OVER_ALL=1 for the old way (the HUD always the overlay).
     bool g_overlayHeld = false;
 
     void glowIntoOverlay(const bozo::render::Material &material, const bozo::render::Vertex *triangles, uint32_t count,
@@ -1377,7 +1377,7 @@ namespace tta
             m.depthWrite = false;
             m.clampU = m.clampV = true;
             m.frameWidth = 512u;
-            m.frameHeight = 448u;
+            m.frameHeight = kScreenLines;
             r.draw(m, identity, h.triangles.data(), static_cast<uint32_t>(h.triangles.size()), h.texture);
             h.texture.reset();
         }
