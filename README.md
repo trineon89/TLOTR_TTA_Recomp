@@ -21,6 +21,9 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 > | File | SHA-1 |
 > |---|---|
 > | `SLUS_210.27` | `d88ded370592114169fa18f0ff73b9f610a94bd0` |
+>
+> The German release (PAL, `SLES-52803`; `SLES_528.03`, SHA-1 `9dc160c249c2382b8b292a2b4ab5b07f505ed9f0`) is
+> recognised, but **not playable yet**: the port's addresses and symbol map are the USA executable's.
 
 ## Status
 

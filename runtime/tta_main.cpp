@@ -49,6 +49,24 @@
 
 namespace
 {
+    // The releases of the game by boot executable (tools/tta_build.py's RELEASES), USA first. gameTag names the
+    // release in save states: a state only loads into the release that wrote it.
+    struct Release
+    {
+        const char *elf, *serial;
+    };
+    constexpr Release kReleases[] = {{"SLUS_210.27", "SLUS-21027"}, {"SLES_528.03", "SLES-52803"}};
+
+    // The release of an executable by its file name (a renamed one: USA).
+    const Release &releaseOf(const std::string &elf)
+    {
+        const std::string name = std::filesystem::path(elf).filename().string();
+        for (const Release &release : kReleases)
+            if (name == release.elf)
+                return release;
+        return kReleases[0];
+    }
+
     // The folder of this executable ("" when unknown).
     std::filesystem::path executableFolder()
     {
@@ -81,8 +99,12 @@ namespace
         if (!std::filesystem::exists(here / "tta_build.json", ec))
             return;
         const auto has = [&](const char *name) { return std::filesystem::exists(here / name, ec); };
-        if (has("SLUS_210.27"))
-            options.elf = (here / "SLUS_210.27").string();
+        for (const Release &release : kReleases)
+            if (has(release.elf))
+            {
+                options.elf = (here / release.elf).string();
+                break;
+            }
         if (has("disc.iso"))
             options.iso = (here / "disc.iso").string();
         if (has("tta_symbols.txt"))
@@ -122,7 +144,7 @@ int main(int argc, char **argv)
     bool window = false;
 #ifdef TTA_WITH_WINDOW
     window = true;
-    bozo::app::setIdentity({"The Lord of the Rings: The Third Age", "TLOTR_TTA_Recomp", "tlotr-tta-recomp", "SLUS_210.27"});
+    bozo::app::setIdentity({"The Lord of the Rings: The Third Age", "TLOTR_TTA_Recomp", "tlotr-tta-recomp", releaseOf(options.elf).elf});
     bozo::app::WindowOptions windowOptions;
     windowOptions.title = "The Lord of the Rings: The Third Age - BozoEngine";
     windowOptions.width = 960;
@@ -361,7 +383,7 @@ int main(int argc, char **argv)
         std::error_code ec;
         if (!std::filesystem::is_regular_file(options.iso, ec))
             return fail("The disc image was not found:\n  " + options.iso +
-                        "\n\nGive the path of your own copy of the game (SLUS-21027) with --iso FILE, or configure the "
+                        "\n\nGive the path of your own copy of the game (" + std::string(releaseOf(options.elf).serial) + ") with --iso FILE, or configure the "
                         "build with -DTTA_ISO=FILE.");
         if (!std::filesystem::is_regular_file(options.elf, ec))
             return fail("The game's executable was not found:\n  " + options.elf +
@@ -385,7 +407,7 @@ int main(int argc, char **argv)
             std::printf("[tta] memory cards in %s\n", options.cardDir.c_str());
         }
 #endif
-    options.gameTag = "SLUS-21027";
+    options.gameTag = releaseOf(options.elf).serial;
     bozo::host::FreeHost host(options);
     bozo::ee::Dispatcher d(host);
     tta::installAudio(host.libraries(), d.runtime().memory.ram());

@@ -348,7 +348,7 @@ enum class Phase
 
 struct Paths
 {
-    std::string release, source, kit, python, script, buildOut, buildLogs, game, gameExe, elf, iso;
+    std::string release, source, kit, python, script, buildOut, buildLogs, game, gameExe, iso;
     std::string releaseIni, builtFrom; // the source's release stamp, and the one of the code the game was built from
     std::string user, launcherIni, videoIni, logs, crashes;
 };
@@ -446,7 +446,6 @@ struct App
         p.buildLogs = plat::str(r / L"build" / L"logs");
         p.game = plat::str(r / L"game");
         p.gameExe = plat::str(r / L"game" / kGameExeName);
-        p.elf = plat::str(r / L"game" / L"SLUS_210.27");
         p.iso = plat::str(r / L"game" / L"disc.iso");
         p.releaseIni = plat::str(r / L"source" / L"release.ini");
         p.builtFrom = plat::str(r / L"game" / L"built_from.ini");
@@ -662,7 +661,19 @@ struct App
     // before the stamp existed counts as changed when the source has one.
     bool codeChanged() const { return built() && !sourceCommit.empty() && builtCommit != sourceCommit; }
 
-    bool built() const { return exists(p.gameExe) && exists(p.elf); }
+    // The staged game's executable, of the release it was built from (tools/tta_build.py's RELEASES); "" without one.
+    std::string gameElf() const
+    {
+        for (const wchar_t *name : {L"SLUS_210.27", L"SLES_528.03"})
+        {
+            const std::string file = plat::str(plat::path(p.game) / name);
+            if (exists(file))
+                return file;
+        }
+        return "";
+    }
+
+    bool built() const { return exists(p.gameExe) && !gameElf().empty(); }
     void saveConfig() { cfg.save(p.launcherIni); }
 
     std::vector<std::string> pythonArgs() const { return {"-I", "-X", "utf8", p.script}; }
@@ -715,6 +726,7 @@ struct App
         checking = false;
         if (!ok.empty() && checker.exitCode() == 0)
         {
+            cfg.discName = ok.size() > 3 ? ok.substr(3) : std::string(); // "OK <release>"
             cfg.disc = checkingPath; // a new disc: tta_build's verify key changes, the rest follows
             saveConfig();
             phase = Phase::Ready;
@@ -724,11 +736,15 @@ struct App
         }
         // In plain words, with tta_build's own message under it.
         discErrorDetail = err;
-        if (err.find("boots") != std::string::npos)
+        if (err.find("not playable yet") != std::string::npos)
+            discError = L("The disc is genuine, but the port cannot play this release yet. Use the USA disc (SLUS-21027).",
+                          "Le disque est authentique, mais le portage ne prend pas encore en charge cette version. "
+                          "Utilisez le disque américain (SLUS-21027).");
+        else if (err.find("boots") != std::string::npos)
             discError = L("This disc image is another game.", "Cette image disque est un autre jeu.");
         else if (err.find("SHA-1") != std::string::npos)
-            discError = L("This copy differs from the USA disc: modified or damaged. Make a fresh copy of your disc.",
-                          "Cette copie diffère du disque américain : modifiée ou abîmée. Refaites une copie de votre disque.");
+            discError = L("This copy differs from the original disc: modified or damaged. Make a fresh copy of your disc.",
+                          "Cette copie diffère du disque original : modifiée ou abîmée. Refaites une copie de votre disque.");
         else if (err.find("does not exist") != std::string::npos)
             discError = L("This file is no longer there.", "Ce fichier n'existe plus.");
         else
@@ -894,7 +910,7 @@ struct App
         notice.clear();
         std::string error;
         // The game on BozoEngine: its ELF and disc image beside it (native textures and overlay identities too, found beside the ELF).
-        if (!game.start(p.gameExe, {"--elf", p.elf, "--iso", p.iso}, p.game, false, error))
+        if (!game.start(p.gameExe, {"--elf", gameElf(), "--iso", p.iso}, p.game, false, error))
         {
             launchError = error;
             return;
@@ -997,6 +1013,14 @@ static void noteBox(const char *title, const std::string &detail, unsigned rgb, 
     ImGui::Dummy(ImVec2(width, h));
 }
 
+// The accepted disc's release, from tta_build.py's name for it (none recorded: the USA disc, the only one before).
+static std::string discLabel(const std::string &name)
+{
+    if (name.find("SLES-52803") != std::string::npos)
+        return L("German disc (SLES-52803)", "Disque allemand (SLES-52803)");
+    return L("USA disc (SLUS-21027)", "Disque américain (SLUS-21027)");
+}
+
 static void drawWelcome(App &app, float inner)
 {
     heading(L("Welcome", "Bienvenue"));
@@ -1008,9 +1032,9 @@ static void drawWelcome(App &app, float inner)
                     19, ui::color::ink, 0.92f);
     gap(2);
     ui::textWrapped(L("You need a disc image of the North American release (SLUS-21027): a .iso, or a .bin with its "
-                      ".cue. Other releases are not supported.",
+                      ".cue. The German release (SLES-52803) is recognised but not playable yet.",
                       "Il vous faut une image disque de la version nord-américaine (SLUS-21027) : un .iso, ou un .bin "
-                      "avec son .cue. Les autres versions ne sont pas prises en charge."),
+                      "avec son .cue. La version allemande (SLES-52803) est reconnue mais pas encore jouable."),
                     19, ui::color::inkDim);
     gap(10);
     if (app.checking)
@@ -1180,7 +1204,7 @@ static void drawReady(App &app, float inner)
     {
         heading(app.cfg.buildPending ? L("Preparing was stopped", "La préparation a été interrompue")
                                      : L("Your disc is ready", "Votre disque est prêt"));
-        std::string line = std::string(L("USA disc (SLUS-21027)", "Disque américain (SLUS-21027)")) + "  \xC2\xB7  " + fileName(app.cfg.disc);
+        std::string line = discLabel(app.cfg.discName) + "  \xC2\xB7  " + fileName(app.cfg.disc);
         ui::text(line.c_str(), 17, ui::color::good);
         gap(4);
         ui::textWrapped(app.cfg.buildPending

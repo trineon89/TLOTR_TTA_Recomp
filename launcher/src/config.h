@@ -11,6 +11,7 @@
 struct LauncherConfig
 {
     std::string disc;          // the disc image the player picked
+    std::string discName;      // its release, as tta_build.py names it ("" = "USA disc (SLUS-21027)")
     std::string language;      // "en", "fr" ("" = Windows' language)
     bool motion = true;        // the background's animation
     bool buildPending = false; // a build started and did not finish (resumes)

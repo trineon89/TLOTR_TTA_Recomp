@@ -4,7 +4,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="/c/msys64/ucrt64/bin:$HOME/.local/share/mise/shims:$PATH"
 
 GAME_DIR="$ROOT/game"
-ELF="$GAME_DIR/SLUS_210.27"
+ELF="$GAME_DIR/SLUS_210.27"                                       # USA
+[ -f "$ELF" ] || [ ! -f "$GAME_DIR/SLES_528.03" ] || ELF="$GAME_DIR/SLES_528.03" # German
 GAME_BUILD="${GAME_BUILD:-$ROOT/build/bozo}"
 JOBS="${JOBS:-$(nproc)}"
 

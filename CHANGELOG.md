@@ -4,6 +4,9 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- The German disc (PAL, SLES-52803) is recognised. It is not playable yet, and the launcher says so when you select it. The USA disc works as before.
+
 ## [0.1.13] - 2026-12-22
 
 ### Fixed

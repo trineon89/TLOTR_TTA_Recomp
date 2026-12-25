@@ -18,6 +18,7 @@ without building. PROGRESS/PERCENT/SKIP/DONE/ERROR/RESULT lines use the same lau
 --progress-lines adds RecompLauncher's "progress <0 to 1> <text>" (recomplauncher.json at the repo's top).
 """
 import argparse
+import collections
 import glob
 import hashlib
 import json
@@ -51,13 +52,20 @@ ps2_disc = None  # BozoEngine's tools/native_pack/ps2_disc.py, imported by load_
 
 ELF_NAME = 'SLUS_210.27'
 ELF_SHA1 = 'd88ded370592114169fa18f0ff73b9f610a94bd0'
-# Other releases of the game by their boot executable (none recorded yet: any other disc is "not TTA (USA)").
-OTHER_RELEASES = {}
+# The releases of the game this tool recognises, by boot executable. ported: the port's code (the addresses in runtime/
+# and tools/, the symbol map) follows this executable; a release without it is recognised, then refused before anything
+# is built (--allow-unported goes on: for porting work). symbols: its map in recomp/ (CMakeLists.txt names it the same).
+# work: added to the work folders' names (disc, build), so two releases never share extracted or generated files.
+Release = collections.namedtuple('Release', 'elf serial region sha1 ported symbols work')
+USA = Release(ELF_NAME, 'SLUS-21027', 'USA', ELF_SHA1, True, 'tta_symbols.txt', '')
+GERMANY = Release('SLES_528.03', 'SLES-52803', 'German', '9dc160c249c2382b8b292a2b4ab5b07f505ed9f0', False,
+                  'tta_symbols_SLES_528.03.txt', '_SLES_528.03')
+RELEASES = collections.OrderedDict((r.elf, r) for r in (USA, GERMANY))
 # Disc inputs the build reads: the ELF, EA's sound driver modules (compiled to C++ by tools/tta_bozo_audio.py) and the
 # .SCP archives tools/tta_textures.py and tools/tta_meshes.py convert. The game reads everything else from disc.iso.
-DISC_FILES = ('SLUS_210.27', 'SYSTEM.CNF', 'MODULES/LIBSD.IRX', 'MODULES/AUDIOPF.IRX', 'DATA/LOADONCE.SCP')
+DISC_FILES = tuple(RELEASES) + ('SYSTEM.CNF', 'MODULES/LIBSD.IRX', 'MODULES/AUDIOPF.IRX', 'DATA/LOADONCE.SCP')
 DISC_PATTERNS = (re.compile(r'^DATA/GAME/[^/]+\.SCP$'), re.compile(r'^DATA/GAME/[^/]+/[^/]+\.SCP$'))
-DISC_HASHES = {'SLUS_210.27': ELF_SHA1}
+DISC_HASHES = {r.elf: r.sha1 for r in RELEASES.values()}
 STEPS = ['verify', 'extract', 'configure', 'tools', 'recompile', 'packs', 'compile', 'stage']
 # FetchContent sources (BozoEngine's runtime/CMakeLists.txt): <name>-src in the kit's deps/.
 FETCH_NAMES = ['sdl3', 'imgui']
@@ -243,13 +251,18 @@ def runtime_dlls(exe, search_dirs):
 
 # ---- the build ----
 
+def disc_name(release):
+    return '%s disc (%s)' % (release.region, release.serial)
+
+
 class Build:
+    release = USA  # the disc's (use_release)
+
     def __init__(self, args):
         self.args = args
         self.out = os.path.abspath(args.out)
         self.game = os.path.abspath(args.game) if args.game else os.path.join(self.out, 'TTA')
-        self.disc_dir = os.path.join(self.out, 'disc')
-        self.cmake_build = os.path.join(self.out, 'build')
+        self.use_release(USA)
         self.logs = os.path.join(self.out, 'logs')
         self.state_path = os.path.join(self.out, 'tta_build_state.json')
         os.makedirs(self.logs, exist_ok=True)
@@ -360,8 +373,39 @@ class Build:
             raise BuildError('%s does not exist' % src)
         return src
 
+    def use_release(self, release):
+        self.release = release
+        self.disc_dir = os.path.join(self.out, 'disc' + release.work)
+        self.cmake_build = os.path.join(self.out, 'build' + release.work)
+
+    def find_release(self):
+        """The release of the disc given (RELEASES), by the executable it boots; an extracted folder's by the one in it."""
+        src = self.disc_input()
+        if os.path.isdir(src):
+            for release in RELEASES.values():
+                if os.path.isfile(os.path.join(src, release.elf)):
+                    return release
+            raise BuildError('%s: no executable of a known release (%s) in this folder'
+                             % (os.path.basename(src), ', '.join(RELEASES)))
+        try:
+            disc = ps2_disc.Disc(src)
+        except ps2_disc.DiscError as e:
+            raise BuildError('%s: %s' % (os.path.basename(src), e))
+        try:
+            boot = disc.boot_elf()
+        finally:
+            disc.close()
+        release = RELEASES.get((boot or '').upper())
+        if release is None:
+            raise BuildError(self.wrong_disc(boot, src))
+        return release
+
+    def refused(self):
+        """Whether the disc is of a release the port cannot build yet."""
+        return not self.release.ported and not getattr(self.args, 'allow_unported', False)
+
     def elf(self):
-        return os.path.join(self.disc_dir, ELF_NAME)
+        return os.path.join(self.disc_dir, self.release.elf)
 
     # -- steps
 
@@ -371,7 +415,7 @@ class Build:
         if step == 'verify':
             src = self.disc_input()
             inputs = [file_stamp(os.path.join(src,n)) for n in DISC_HASHES] if os.path.isdir(src) else file_stamp(src)
-            return fingerprint(inputs, DISC_HASHES)
+            return fingerprint(inputs, DISC_HASHES, self.refused())
         if step == 'extract': return fingerprint(prev('verify'), DISC_FILES, [p.pattern for p in DISC_PATTERNS], self.game)
         if step == 'configure':
             return fingerprint(self.find_toolchain(), a.build_type, a.debug_info, a.fetch_cache, self.ffmpeg_root,
@@ -390,33 +434,31 @@ class Build:
 
     def step_verify(self):
         src = self.disc_input()
-        disc = None
+        release = self.release = self.find_release()
+        name, expected = release.elf, DISC_HASHES[release.elf]
+        disc = None if os.path.isdir(src) else ps2_disc.Disc(src)
         try:
-            if not os.path.isdir(src):
-                try: disc = ps2_disc.Disc(src)
-                except ps2_disc.DiscError as e: raise BuildError('%s: %s' % (os.path.basename(src),e))
-                boot = disc.boot_elf()
-                if not boot or boot.upper()!=ELF_NAME: raise BuildError(self.wrong_disc(boot,src))
-            for name,expected in DISC_HASHES.items():
-                try: digest = sha1_file(os.path.join(src,name)) if disc is None else hashlib.sha1(disc.read(name)).hexdigest()
-                except (OSError,ps2_disc.DiscError): raise BuildError('%s: required disc file %s is missing' % (os.path.basename(src),name))
-                if digest!=expected:
-                    raise BuildError('%s is not the supported USA executable (SHA-1 %s, expected %s). Use an unmodified SLUS-21027 disc image.' % (name,digest,expected))
+            digest = sha1_file(os.path.join(src,name)) if disc is None else hashlib.sha1(disc.read(name)).hexdigest()
+        except (OSError,ps2_disc.DiscError):
+            raise BuildError('%s: required disc file %s is missing' % (os.path.basename(src),name))
         finally:
             if disc is not None: disc.close()
-        emit('INFO','verify','USA disc (SLUS-21027), executable SHA-1 ok')
+        if digest!=expected:
+            raise BuildError('%s is not the original %s executable (SHA-1 %s, expected %s). Use an unmodified %s disc image.'
+                             % (name,release.region,digest,expected,release.serial))
+        if self.refused():
+            # The launcher looks for "not playable yet" (launcher/src/main.cpp, pollCheck).
+            raise BuildError('%s recognised, but not playable yet: the port only follows the %s so far.'
+                             % (disc_name(release), disc_name(USA)))
+        emit('INFO','verify','%s, executable SHA-1 ok' % disc_name(release))
 
     @staticmethod
     def wrong_disc(boot, src):
-        if boot and boot.upper() in OTHER_RELEASES and boot.upper() != ELF_NAME:
-            what = OTHER_RELEASES[boot.upper()]
-            return ('%s is %s of The Third Age; TLOTR_TTA_Recomp only supports the USA disc (SLUS-21027).'
-                    % (os.path.basename(src), what))
+        known = ' or '.join(disc_name(r) for r in RELEASES.values())
         if boot:
-            return ('%s boots %s: not The Third Age (USA, SLUS-21027), the only disc TLOTR_TTA_Recomp supports.'
-                    % (os.path.basename(src), boot))
-        return ('%s: no %s found: not The Third Age\'s USA disc (SLUS-21027), or not a PS2 disc image.'
-                % (os.path.basename(src), ELF_NAME))
+            return '%s boots %s: not The Third Age\'s %s.' % (os.path.basename(src), boot, known)
+        return ('%s: no PS2 boot executable found: not The Third Age\'s %s, or not a PS2 disc image.'
+                % (os.path.basename(src), known))
 
     def step_extract(self):
         src = self.disc_input()
@@ -424,16 +466,16 @@ class Build:
         if os.path.isdir(src):
             image = self.find_folder_image(src)
             if not image:
-                raise BuildError('the game reads the disc image itself: no .iso of the USA disc in %s or the folders '
-                                 'above it. Pass the .iso (--disc <image>) instead.' % src)
+                raise BuildError('the game reads the disc image itself: no .iso of the %s in %s or the '
+                                 'folders above it. Pass the .iso (--disc <image>) instead.'
+                                 % (disc_name(self.release), src))
         os.makedirs(self.game, exist_ok=True)
         marker = os.path.join(self.disc_dir, '.extracted')
         if os.path.exists(marker):
             os.remove(marker)
         self.extract_files(src)
-        for name, expected in DISC_HASHES.items():
-            if sha1_file(os.path.join(self.disc_dir,name)) != expected:
-                raise BuildError('extracted %s differs from the verified disc; retry extraction' % name)
+        if sha1_file(self.elf()) != DISC_HASHES[self.release.elf]:
+            raise BuildError('extracted %s differs from the verified disc; retry extraction' % self.release.elf)
         # Mark the verified extraction complete.
         with open(marker, 'w') as f:
             f.write('extracted by tools/tta_build.py\n')
@@ -451,8 +493,8 @@ class Build:
                 except ps2_disc.DiscError:
                     continue
                 try:
-                    if (disc.boot_elf() or '').upper() == ELF_NAME and \
-                            hashlib.sha1(disc.read(ELF_NAME)).hexdigest() == ELF_SHA1:
+                    if (disc.boot_elf() or '').upper() == self.release.elf and \
+                            hashlib.sha1(disc.read(self.release.elf)).hexdigest() == self.release.sha1:
                         return os.path.join(d, name)
                 finally:
                     disc.close()
@@ -600,7 +642,8 @@ class Build:
         cmd = [self.tool('cmake'), '-S', ROOT, '-B', self.cmake_build, '-G', 'Ninja',
                '-DCMAKE_BUILD_TYPE=' + self.args.build_type,
                '-DBOZO_ENGINE_DIR=' + fwd(ENGINE),
-               '-DTTA_GAME_DIR=' + fwd(self.disc_dir), '-DTTA_ISO=' + fwd(os.path.join(self.game,'disc.iso')),
+               '-DTTA_GAME_DIR=' + fwd(self.disc_dir), '-DTTA_ELF_NAME=' + self.release.elf,
+               '-DTTA_ISO=' + fwd(os.path.join(self.game,'disc.iso')),
                '-DBOZO_BUILD_TOOLS=OFF', '-DBUILD_TESTING=OFF', '-DTTA_GUI_SUBSYSTEM=ON', '-DTTA_WINDOW=ON',
                '-DPython3_EXECUTABLE=' + fwd(sys.executable),
                '-DCMAKE_C_COMPILER=' + self.tool('gcc'), '-DCMAKE_CXX_COMPILER=' + self.tool('g++'),
@@ -656,8 +699,11 @@ class Build:
             for dll in runtime_dlls(exe, [os.path.dirname(exe), self.find_toolchain()]):
                 shutil.copy2(dll, os.path.join(self.game, os.path.basename(dll)))
                 staged.append(dll)
-        shutil.copy2(self.elf(), os.path.join(self.game, ELF_NAME))
-        shutil.copy2(os.path.join(ROOT, 'recomp', 'tta_symbols.txt'), os.path.join(self.game, 'tta_symbols.txt'))
+        for other in RELEASES:  # the executable of another release this folder held before
+            if other != self.release.elf and os.path.isfile(os.path.join(self.game, other)):
+                os.remove(os.path.join(self.game, other))
+        shutil.copy2(self.elf(), os.path.join(self.game, self.release.elf))
+        shutil.copy2(os.path.join(ROOT, 'recomp', self.release.symbols), os.path.join(self.game, 'tta_symbols.txt'))
         for folder in ('textures', 'meshes'):
             self.stage_folder(os.path.join(self.cmake_build, folder), os.path.join(self.game, folder))
         # Remove obsolete dynamic compiler runtimes from a previous build.
@@ -669,17 +715,18 @@ class Build:
         if os.name == 'nt':
             lines = ['@echo off', 'rem Made by tools/tta_build.py: The Lord of the Rings: The Third Age, native PC port (BozoEngine).',
                      'cd /d "%~dp0"',
-                     'start "" "%%~dp0%s" --elf "%%~dp0%s" --iso "%%~dp0disc.iso" %%*' % (name, ELF_NAME), '']
+                     'start "" "%%~dp0%s" --elf "%%~dp0%s" --iso "%%~dp0disc.iso" %%*' % (name, self.release.elf), '']
             with open(os.path.join(self.game, 'Play The Third Age.cmd'), 'w', newline='\r\n') as f:
                 f.write('\n'.join(lines))
         else:
             sh = os.path.join(self.game, 'play_tta.sh')
             with open(sh, 'w', newline='\n') as f:
                 f.write('#!/bin/sh\ncd "$(dirname "$0")"\nexec ./%s --elf "$PWD/%s" --iso "$PWD/disc.iso" "$@"\n'
-                        % (name, ELF_NAME))
+                        % (name, self.release.elf))
             os.chmod(sh, 0o755)
         with open(os.path.join(self.game, 'tta_build.json'), 'w') as f:
-            json.dump({'built': time.strftime('%Y-%m-%d %H:%M:%S'), 'engine': 'BozoEngine', 'elf_sha1': ELF_SHA1,
+            json.dump({'built': time.strftime('%Y-%m-%d %H:%M:%S'), 'engine': 'BozoEngine', 'elf_sha1': self.release.sha1,
+                       'serial': self.release.serial,
                        'build_type': self.args.build_type, 'debug_info': self.args.debug_info,
                        'toolchain': self.find_toolchain(), 'kit': self.kit, 'exe': name,
                        'files': [os.path.basename(p) for p in staged]}, f, indent=1)
@@ -744,7 +791,7 @@ class Build:
             'recompile': [os.path.join(self.cmake_build,'tta_gen',n) for n in ('tta_table.cpp','tta_functions.h')],
             'packs': [os.path.join(self.cmake_build,n,'index.txt') for n in ('textures','meshes')],
             'compile': [self.exe_path()],
-            'stage': [os.path.join(self.game,n) for n in ('tta'+EXE,ELF_NAME,'tta_symbols.txt','textures/index.txt','meshes/index.txt')],
+            'stage': [os.path.join(self.game,n) for n in ('tta'+EXE,self.release.elf,'tta_symbols.txt','textures/index.txt','meshes/index.txt')],
         }
         return all(os.path.isfile(p) for p in expected.get(step, []))
 
@@ -764,6 +811,8 @@ class Build:
         for i, step in enumerate(STEPS, 1):
             self.step = step
             try:
+                if step == 'verify':
+                    self.use_release(self.find_release())
                 key = self.key(step)
                 st = self.state.get(step, {})
                 if not dirty and i - 1 < redo_from and st.get('done') and st.get('key') == key and self.outputs_present(step):
@@ -915,10 +964,10 @@ def ninja_percent(line):
     return None
 
 
-def check_disc(path):
+def check_disc(path, allow_unported=False):
     """--check: the verify step alone, for a launcher checking the image the player picked."""
     b = Build.__new__(Build)
-    b.args = argparse.Namespace(disc=path)
+    b.args = argparse.Namespace(disc=path, allow_unported=allow_unported)
     try:
         b.step_verify()
     except BuildError as e:
@@ -927,7 +976,7 @@ def check_disc(path):
     except Exception as e:  # noqa: BLE001 (an unreadable file: still one line)
         emit('ERROR', 'verify', '%s: %s' % (os.path.basename(path), e))
         return 1
-    emit('OK', 'USA disc (SLUS-21027)')
+    emit('OK', disc_name(b.release))
     return 0
 
 
@@ -939,6 +988,8 @@ def main():
     ap.add_argument('--game', help='the game folder to stage (default: <out>/TTA)')
     ap.add_argument('--check', action='store_true', help='only check the disc (no work folder): OK <message> or '
                     'ERROR verify <message>')
+    ap.add_argument('--allow-unported', action='store_true', help='for porting work: go on with a disc that is '
+                    'recognised but not playable yet')
     ap.add_argument('--engine', help='BozoEngine\'s source tree (default: the release cmake/bozo_engine.json pins, '
                     'in BozoEngine/)')
     ap.add_argument('--kit', help='the build kit folder (default: <TLOTR_TTA_Recomp>/kit or <its parent>/kit if present)')
@@ -970,7 +1021,7 @@ def main():
         args.disc = kept
     load_engine(args.engine)
     if args.check:
-        sys.exit(check_disc(args.disc))
+        sys.exit(check_disc(args.disc, args.allow_unported))
     os.makedirs(os.path.abspath(args.out), exist_ok=True)
     if not os.environ.get(ALIAS_ENV):
         remove_stale_sources()

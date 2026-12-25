@@ -577,7 +577,10 @@ def load_name_hash(game):
     each the sum of map[c] * weight[i]; map at 0x378898, weights 1, 40, 40^2 ... at 0x3789c0)."""
     global NAME_HASH
     import glob
-    for path in sorted(glob.glob(os.path.join(game, 'SLUS_*'))):
+    for path in sorted(glob.glob(os.path.join(game, 'SL[UE]S_*'))):
+        if os.path.basename(path).upper() != 'SLUS_210.27':
+            raise SystemExit('tta_meshes: the name hash tables\' addresses are only known for SLUS_210.27, not %s'
+                             % os.path.basename(path))
         with open(path, 'rb') as f:
             e = f.read()
         base = 0x110000 - 0x1000  # the executable's single PT_LOAD segment
