@@ -43,7 +43,7 @@
         { "label": "Borderless", "set": { "video/mode": "borderless" } },
         { "label": "Full screen", "set": { "video/mode": "fullscreen" } }
       ],
-      "defaults": { "video/mode": "windowed" }
+      "defaults": { "video/mode": "borderless" }
     },
     {
       "id": "widescreen", "label": "Widescreen", "in": "port",
@@ -52,7 +52,7 @@
         { "label": "Off (4:3)", "set": { "widescreen": "off" } },
         { "label": "On (16:9)", "set": { "widescreen": "on" } }
       ],
-      "defaults": { "widescreen": "off" }
+      "defaults": { "widescreen": "on" }
     },
     {
       "id": "frame_rate", "label": "Frame rate",

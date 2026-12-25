@@ -28,7 +28,7 @@ struct VideoConfig
 {
     // As ps2_video::Settings; mode "windowed", "fullscreen" or "borderless". width 0: the game's default size.
     int width = 0, height = 0;
-    std::string mode = "windowed";
+    std::string mode = "borderless"; // the game's own default with no video.ini
     std::string renderScale = "1";
     int gsScale = 1;
     std::string frameRate = "game";

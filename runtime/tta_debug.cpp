@@ -940,7 +940,7 @@ namespace tta
         std::function<void()> g_savePortSettings;
 
         constexpr int kXp[] = {100, 200, 300, 500, 1000};
-        constexpr float kScales[] = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
+        constexpr float kScales[] = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f}; // to the renderer's own limit
         constexpr int kAntiAliasing[] = {0, 2, 4, 8};
         constexpr int kSmoothing[] = {0, 1, 2, 4, 8, 16};
 
@@ -970,7 +970,7 @@ namespace tta
             using bozo::app::video::WindowMode;
             g_video.display = s.mode == WindowMode::Borderless ? 1 : s.mode == WindowMode::Fullscreen ? 2 : 0;
             g_video.scale = 2;
-            for (int i = 0; i < 5; ++i)
+            for (int i = 0; i < static_cast<int>(std::size(kScales)); ++i)
                 if (std::fabs(s.renderScale - kScales[i]) < 0.01f)
                     g_video.scale = i;
             g_video.antiAliasing = indexOf(kAntiAliasing, s.antiAliasing);
@@ -983,12 +983,7 @@ namespace tta
         {
             if (row == kRowWide)
             {
-                setWidescreen(g_video.wide);
-#ifdef TTA_WITH_WINDOW
-                bozo::app::setPictureAspect(g_video.wide ? 16.0f / 9.0f : 4.0f / 3.0f);
-#endif
-                if (g_savePortSettings)
-                    g_savePortSettings();
+                chooseWidescreen(g_video.wide);
                 return;
             }
 #ifdef TTA_WITH_WINDOW
@@ -1009,9 +1004,9 @@ namespace tta
                 }
                 else if (s.mode == WindowMode::Windowed && was != WindowMode::Windowed && monitorHeight > 0)
                 {
-                    // Out of full screen: a 4:3 window three quarters of the monitor's height.
+                    // Out of full screen: a window of the picture's shape, three quarters of the monitor's height.
                     s.height = monitorHeight * 3 / 4;
-                    s.width = s.height * 4 / 3;
+                    s.width = static_cast<int>(std::lround(static_cast<float>(s.height) * pictureShape(widescreen())));
                 }
             }
             s.renderScale = kScales[g_video.scale];
@@ -1070,7 +1065,7 @@ namespace tta
                 rows.push_back({kRowDisplay, RowKind::Value, "Display", "In a window, borderless or full screen",
                                 {"Window", "Borderless", "Full Screen"}, g_video.display});
                 rows.push_back({kRowScale, RowKind::Value, "Render Scale", "The 3D's resolution against the window's",
-                                {"50%", "75%", "100%", "150%", "200%"}, g_video.scale});
+                                {"50%", "75%", "100%", "150%", "200%", "300%", "400%"}, g_video.scale});
                 rows.push_back({kRowAa, RowKind::Value, "Anti-aliasing", "Smoother edges (MSAA)", {"Off", "2x", "4x", "8x"},
                                 g_video.antiAliasing});
                 rows.push_back({kRowSmoothing, RowKind::Value, "Texture Smoothing", "Distant textures without the shimmer",
@@ -2184,6 +2179,34 @@ namespace tta
     }
 
     void setPortSettingsSaver(std::function<void()> save) { g_savePortSettings = std::move(save); }
+
+    void chooseWidescreen(bool on)
+    {
+#ifdef TTA_WITH_WINDOW
+        const float before = pictureShape(widescreen()), after = pictureShape(on);
+#endif
+        setWidescreen(on);
+#ifdef TTA_WITH_WINDOW
+        bozo::app::setPictureAspect(after);
+        // A window of the old picture's shape takes the new one's at the same height: in a 4:3 window the 16:9 picture
+        // had black bars and three quarters of the lines. A window of any other shape is the player's own and stays.
+        const bozo::app::video::Shared shared = bozo::app::video::shared();
+        bozo::app::video::Settings s = shared.applied;
+        if (shared.open && s.mode == bozo::app::video::WindowMode::Windowed && s.height > 0 &&
+            std::fabs(static_cast<float>(s.width) / static_cast<float>(s.height) - before) < 0.02f)
+        {
+            s.width = static_cast<int>(std::lround(static_cast<float>(s.height) * after));
+            if (const int most = shared.monitor.first; most > 0 && s.width > most)
+            {
+                s.width = most;
+                s.height = static_cast<int>(std::lround(static_cast<float>(most) / after));
+            }
+            bozo::app::video::post(s, true);
+        }
+#endif
+        if (g_savePortSettings)
+            g_savePortSettings();
+    }
 
     uint32_t statsHelpText(uint8_t *rdram, uint32_t ra, uint32_t text)
     {

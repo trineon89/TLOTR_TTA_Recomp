@@ -477,7 +477,8 @@ elsewhere.
 **Widescreen:** the Game tab of the settings window (F2), kept for the next game (`tta.ini` in the same folder as
 `video.ini`), or `tta.exe --widescreen` (or `TTA_WIDESCREEN=1`) for one run, shows a 16:9 picture: the 3D scene a third wider than
 the console's 4:3 view, the HUD, the menus and the movies keeping their shape in the middle, and full-screen effects
-(tints, fades) across the whole width.
+(tints, fades) across the whole width. On until the player turns it off there or in the pause menu's PC Options
+(`TTA_WIDESCREEN=0` for the console's 4:3 in one run); switching it reshapes a window that had the old picture's shape.
 
 **Skippable logos:** the EA, THX and New Line logos at boot (one movie, about 28 seconds) cannot be skipped on
 the console; the Game tab's "Skippable logos" (kept in `tta.ini`, or `TTA_SKIP_LOGOS=1` for one run) lets START end
@@ -490,7 +491,8 @@ music, voices and effects together; the console left it to the TV.
 borderless (F11 or Alt+Enter switch), the 3D's render scale, texture upscaling, texture smoothing (off as the console,
 trilinear, or anisotropic up to 16x: distant ground without the shimmer), anti-aliasing (off as the console, or 2x,
 4x, 8x MSAA: the 3D's edges smoothed) and the frame rate, saved in
-`%APPDATA%\TLOTR_TTA_Recomp\video.ini`. `--fullscreen` starts borderless full screen. Scripted and `TTA_DETERMINISTIC`
+`%APPDATA%\TLOTR_TTA_Recomp\video.ini`. With no `video.ini` yet the game starts borderless on the whole monitor, so the 3D is drawn at the monitor's
+resolution; `--fullscreen` starts so in any case. Scripted and `TTA_DETERMINISTIC`
 runs ignore the file, so their captures stay the same. Above the game's 60 frames a second (120, 144, the monitor's
 refresh), the pictures between the game's frames are drawn interpolated: the scenery and the characters move between
 their two frames' places, the HUD and effects show the newest frame. `TTA_FRAME_RATE=<n>` sets it for any run.
