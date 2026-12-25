@@ -15,8 +15,6 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ### Fixed
 - Turning widescreen on or off reshapes a window that had the old picture's shape. The 16:9 picture used to sit between black bars in the 4:3 window, at three quarters of its resolution. Leaving full screen from PC Options also gives a window of the picture's shape.
-
-### Fixed
 - The texture upscaling setting (2x or 4x) now changes the picture. The port did not mark the disc's textures as ones the engine may scale, so it had no effect.
 
 ## [0.1.13] - 2026-12-22
