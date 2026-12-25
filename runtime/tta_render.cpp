@@ -6,6 +6,7 @@
 // bookkeeping (the frame's chain is "done" at once). Movies (3.1): the per-macroblock GS uploads 0x22af40 are not made;
 // the picture BozoEngine's libmpeg decoded is the frame's backdrop instead.
 #include "tta_port.h"
+#include "tta_addresses.h"
 
 #include "bozo/render/movie.h"
 #include "bozo/render/renderer.h"
@@ -109,8 +110,8 @@ namespace tta
         // it comes last. Callers: the frame end 0x1c3588 and the loading screens' 0x1c0120.
         void frameSwap(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
-            write32(rdram, 0x3b5720, read32(rdram, 0x3b5720) + 1);
-            if (rdram[0x36f35c] == 0)
+            write32(rdram, addr::frame_counter, read32(rdram, addr::frame_counter) + 1);
+            if (rdram[addr::swap_no_vsync] == 0)
             {
                 flushDraws(); // the frame's queued 3D draws (tta_3d.cpp) before it is published
                 auto &r = bozo::render::Renderer::instance();
@@ -130,7 +131,7 @@ namespace tta
                 else
                     r.clearBackdrop();
                 if (trace())
-                    std::printf("[tta:render] swap frame=%u movie=%d pictures=%llu\n", read32(rdram, 0x3b5720),
+                    std::printf("[tta:render] swap frame=%u movie=%d pictures=%llu\n", read32(rdram, addr::frame_counter),
                                 g_movieDrawn ? 1 : 0, (unsigned long long)g_movieVersion);
                 g_movieDrawn = false;
                 releaseOverlay();
@@ -140,11 +141,11 @@ namespace tta
                 // sceGsSyncV's field (0: even): the vblanks so far; the frame boundary.
                 const uint64_t field = bozo::port::vblankCount(rt) & 1u;
                 const uint16_t v = field == 0 ? 1 : 0;
-                std::memcpy(rdram + 0x3b5724, &v, 2);
+                std::memcpy(rdram + addr::frame_field, &v, 2);
                 beginFrame();
             }
             ret(ctx);
-            if (rdram[0x36f35c] == 0)
+            if (rdram[addr::swap_no_vsync] == 0)
                 bozo::port::frameEnd(rt, ctx);
         }
 
@@ -153,16 +154,16 @@ namespace tta
         // chain, and the transfer is done as soon as it starts (the completion handler 0x215e48 would clear busy).
         void kickChain(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
-            const uint32_t at = read32(rdram, 0x3b5be8 + 4);
+            const uint32_t at = read32(rdram, addr::dma_chain + 4);
             write32(rdram, at, 0x70000000u);
             write32(rdram, at + 4, 0);
             write32(rdram, at + 8, 0);
             write32(rdram, at + 12, 0);
             const uint32_t count = bozo_cop0_read(ctx, rt, 9);
-            write32(rdram, 0x3b5c08, count);
-            write32(rdram, 0x3b5c08 + 4, count);
-            write32(rdram, 0x3b5c08 + 8, 0);
-            write32(rdram, 0x3b5c08 + 0xc, 0);
+            write32(rdram, addr::dma_chain_status, count);
+            write32(rdram, addr::dma_chain_status + 4, count);
+            write32(rdram, addr::dma_chain_status + 8, 0);
+            write32(rdram, addr::dma_chain_status + 0xc, 0);
             ret(ctx);
         }
 
@@ -174,7 +175,7 @@ namespace tta
         // the VU1 stores.
         void copyQwords(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
-            const bool frameEndCopy = ctx->r[31].uw[0] == 0x1c3734u;
+            const bool frameEndCopy = ctx->r[31].uw[0] == addr::ret_frame_end_copy;
             const uint32_t dst = ctx->r[4].uw[0], src = ctx->r[5].uw[0], bytes = ctx->r[6].uw[0];
             uint8_t *out = (dst & 0xf0000000u) == 0x70000000u ? bozo::port::scratchpad(rt) + (dst & 0x3fffu)
                                                              : rdram + (dst & kMask);
@@ -189,9 +190,9 @@ namespace tta
             ctx->r[2].sd[0] = static_cast<int32_t>(dst);
             if (frameEndCopy)
             {
-                ctx->r[2].sd[0] = static_cast<int32_t>(read32(rdram, 0x3779b4) + 0x58);
+                ctx->r[2].sd[0] = static_cast<int32_t>(read32(rdram, addr::vu1_state_struct) + 0x58);
                 ctx->r[4].sd[0] = 6;
-                ctx->r[31].ud[0] = 0x1c3770u;
+                ctx->r[31].ud[0] = addr::resume_frame_end;
             }
             ret(ctx);
         }
@@ -226,8 +227,8 @@ namespace tta
             static const bool off = env("TTA_FLARE_NO_DEPTH") != nullptr;
             if (off)
                 return;
-            const uint32_t i = ctx->r[4].uw[0], rec = read32(rdram, 0x36b228) + i * 0x100u + 0x3c0u;
-            const uint32_t rc = read32(rdram, 0x36f350), vp = read32(rdram, read32(rdram, rc) + 0x14),
+            const uint32_t i = ctx->r[4].uw[0], rec = read32(rdram, addr::flare_records) + i * 0x100u + 0x3c0u;
+            const uint32_t rc = read32(rdram, addr::render_context), vp = read32(rdram, read32(rdram, rc) + 0x14),
                            dims = read32(rdram, read32(rdram, rc) + 0x18);
             const float w = readFloat(rdram, vp + 8) * readFloat(rdram, dims + 8),
                         h = readFloat(rdram, vp + 12) * readFloat(rdram, dims + 12);
@@ -276,15 +277,15 @@ namespace tta
 
     void installRender(bozo::port::Registry &registry)
     {
-        registry.registerFunction(0x228118, readBack);
+        registry.registerFunction(addr::flare_occlusion, readBack);
         // The port's frame is the whole picture: the window shows what is presented (its frame, the movie, the 2D).
         bozo::render::Renderer &renderer = bozo::render::Renderer::instance();
         renderer.setEnabled(true);
         renderer.setPresentsAlone(true);
         bozo::render::setMoviePictureHook(onMoviePicture);
-        registry.registerFunction(0x212478, frameSwap);
-        registry.registerFunction(0x216470, kickChain);
-        registry.registerFunction(0x216530, copyQwords);
-        registry.registerFunction(0x22af40, movieUpload);
+        registry.registerFunction(addr::frame_swap, frameSwap);
+        registry.registerFunction(addr::chain_kick, kickChain);
+        registry.registerFunction(addr::copy_qwords, copyQwords);
+        registry.registerFunction(addr::movie_upload, movieUpload);
     }
 }

@@ -427,7 +427,8 @@ class Build:
         if step == 'recompile':
             return fingerprint(prev('tools'), *[tree_stamp(os.path.join(ROOT,d),SOURCE_EXTS+('.py','.csv','.patches')) for d in ('runtime','recomp','tools')],
                                tree_stamp(os.path.join(ENGINE,'tools','native_irx'), SOURCE_EXTS))
-        if step == 'packs': return fingerprint(prev('configure'), *[file_stamp(os.path.join(ROOT,'tools',n)) for n in ('tta_textures.py','tta_meshes.py')])
+        if step == 'packs': return fingerprint(prev('configure'), *[file_stamp(os.path.join(ROOT,'tools',n)) for n in ('tta_textures.py','tta_meshes.py','tta_addresses.py')],
+                               tree_stamp(os.path.join(ROOT,'recomp','regions'), SOURCE_EXTS))
         if step == 'compile': return fingerprint(prev('recompile'),prev('packs'),tree_stamp(os.path.join(ROOT,'runtime'),SOURCE_EXTS),tree_stamp(os.path.join(ENGINE,'runtime'),SOURCE_EXTS))
         if step == 'stage': return fingerprint(prev('compile'),self.game)
         raise AssertionError(step)

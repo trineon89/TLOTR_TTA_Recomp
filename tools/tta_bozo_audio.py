@@ -1,4 +1,4 @@
-"""tta_bozo_audio.py <game dir> <out dir> <BozoEngine dir>: The Third Age's sound libraries as native C++.
+"""tta_bozo_audio.py <game dir> <out dir> <BozoEngine dir> <region table>: The Third Age's sound libraries as native C++.
 
 Relocates LIBSD.IRX and AUDIOPF.IRX (EA's sound driver) from the player's disc with BozoEngine's offline IRX tools
 (tools/native_irx, docs/native-irx.md), translates them to <name>_iop.cpp, and writes tta_audio_modules.h with the
@@ -8,17 +8,21 @@ import pathlib
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import tta_addresses  # noqa: E402
+
 # Load bases: LIBSD (0x5980 bytes) then AUDIOPF (0x1496c), both under the compiled libraries' heap at 0x80000.
-# Entries: functions the module only reaches through a pointer (thread bodies, callbacks), which the translator's
-# call-graph walk cannot see; each was named by a "no compiled IRX target" failure and read in the module's code.
-MODULES = [("LIBSD", 0x45A00, []), ("AUDIOPF", 0x4B400, [0x4B400, 0x4C69C])]
+# The region table's module_entry lines: functions a module only reaches through a pointer (thread bodies, callbacks),
+# which the translator's call-graph walk cannot see, as offsets in the module.
+MODULES = [("LIBSD", 0x45A00), ("AUDIOPF", 0x4B400)]
 
 
 def main() -> int:
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 5:
         print(__doc__, file=sys.stderr)
         return 2
-    game, out, engine = (pathlib.Path(a) for a in sys.argv[1:])
+    game, out, engine = (pathlib.Path(a) for a in sys.argv[1:4])
+    module_entries = tta_addresses.load(sys.argv[4]).module_entries
     out.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(engine / "tools" / "native_irx"))
     from relocate import relocate
@@ -26,7 +30,8 @@ def main() -> int:
 
     lines = ['#pragma once', '#include "bozo/native/compiled_libraries.h"', '#include <iterator>',
              'inline void addTtaAudioImages(bozo::native::irx::CompiledLibraries &host)', '{']
-    for name, base, entries in MODULES:
+    for name, base in MODULES:
+        entries = [base + offset for offset in module_entries.get(name, [])]
         info = relocate(game / "MODULES" / f"{name}.IRX", base, out / name)
         exports, imports = Module(str(out / f"{name}.json")).tables()
         subprocess.run([sys.executable, "-I", str(engine / "tools" / "native_irx" / "recompile.py"),

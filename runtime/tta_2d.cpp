@@ -10,7 +10,8 @@
 #include "tta_port.h"
 #include "bozo/state.h"
 
-#include "tta_functions.h"
+#include "tta_addresses.h"
+#include "tta_originals.h"
 
 #include "bozo/render/renderer.h"
 
@@ -73,7 +74,7 @@ namespace tta
             return level;
         }
 
-        uint32_t frame(const uint8_t *rdram) { return read32(rdram, 0x3b5720); }
+        uint32_t frame(const uint8_t *rdram) { return read32(rdram, addr::frame_counter); }
 
         // ---- Textures ------------------------------------------------------------------------------------------------
         std::string textureDir()
@@ -241,7 +242,7 @@ namespace tta
 
         void noteLevel(const uint8_t *rdram)
         {
-            const uint32_t map = read32(rdram, 0x35bd0c);
+            const uint32_t map = read32(rdram, addr::map_index);
             if (map == g_mapIndex)
                 return;
             g_mapIndex = map;
@@ -301,7 +302,7 @@ namespace tta
             if (traceLevel() >= 4 || env("TTA_RES_TRACE"))
                 std::printf("[tta:res] frame %u: %s %u at %x, %x bytes\n", frame(rdram), name, read32(rdram, res + 0x20),
                             payload, size);
-            func_0x1babe8(rdram, ctx, rt);
+            orig::load_resource(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -359,9 +360,9 @@ namespace tta
         void uploadCanvas(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0];
-            func_0x2c80e8(rdram, ctx, rt);
+            orig::apt_text_canvas(rdram, ctx, rt);
             ctx->pc = ra;
-            const uint32_t s = read32(rdram, 0x37c490) + 0x18;
+            const uint32_t s = read32(rdram, addr::apt_text_manager) + 0x18;
             const uint32_t width = read32(rdram, s), height = read32(rdram, s + 4), tbp = read32(rdram, s + 8) & 0x3fffu;
             const uint32_t pitch = read32(rdram, s + 0x20);
             uint32_t pixels = read32(rdram, s + 0x2c);
@@ -449,11 +450,11 @@ namespace tta
         {
             const uint32_t ra = ctx->r[31].uw[0], clut = ctx->r[4].uw[0], pixels = ctx->r[5].uw[0];
             const uint32_t width = ctx->r[6].uw[0], height = ctx->r[7].uw[0];
-            func_0x2221c8(rdram, ctx, rt);
+            orig::water_layer_upload(rdram, ctx, rt);
             ctx->pc = ra;
             if (width == 0 || height == 0 || width > 1024 || height > 1024 || env("TTA_NO_WATER_LAYER"))
                 return;
-            const uint32_t tbp = (read32(rdram, read32(rdram, 0x35d58c)) + 0x10u) & 0x3fffu;
+            const uint32_t tbp = (read32(rdram, read32(rdram, addr::ui_vram_slot)) + 0x10u) & 0x3fffu;
             uint32_t palette[256];
             for (uint32_t i = 0; i < 256; ++i)
             {
@@ -491,7 +492,7 @@ namespace tta
         void uploadGroup(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0], group = ctx->r[4].uw[0];
-            func_0x219ca8(rdram, ctx, rt);
+            orig::texture_group_upload(rdram, ctx, rt);
             noteLevel(rdram);
             const uint32_t records = read32(rdram, group + 0x20), count = read16(rdram, group + 0x12);
             // The resource holding the group (the loading screen's is in the executable: none).
@@ -580,7 +581,7 @@ namespace tta
             const uint8_t mode = rdram[(p + 0x90) & kMask];
             if (mode == 0)
                 return p + 0x40;
-            const uint32_t rc = read32(rdram, read32(rdram, 0x36f350));
+            const uint32_t rc = read32(rdram, read32(rdram, addr::render_context));
             // 0x218910 (0x2189cc): mode 2 the camera's projection RC+0x60, any other the object's matrix RC+0x2e0 (local
             // to screen, as 0x210d10 builds it from RC+0x20). The light beams (0x236218) set mode 1 with their points in
             // the emitting bone's frame; projected by RC+0x60 they started at the camera (issues #42, #43).
@@ -707,12 +708,12 @@ namespace tta
             const uint32_t ra = ctx->r[31].uw[0];
             const uint32_t type = ctx->r[4].uw[0] & 0xffu, xyz = ctx->r[5].uw[0], rgba = ctx->r[6].uw[0],
                            st = ctx->r[7].uw[0], n = ctx->r[8].uw[0];
-            const uint32_t p = read32(rdram, 0x36f870);
+            const uint32_t p = read32(rdram, addr::prims_state);
             float m[16];
             const uint32_t at = matrixAddress(rdram, p);
             for (int i = 0; i < 16; ++i)
                 m[i] = readFloat(rdram, at + i * 4);
-            func_0x218910(rdram, ctx, rt);
+            orig::prims_draw(rdram, ctx, rt);
             ctx->pc = ra;
             drawImmediate(rdram, ra, type, xyz, rgba, st, n, p, m, 0, true);
         }
@@ -724,12 +725,12 @@ namespace tta
             const uint32_t ra = ctx->r[31].uw[0];
             const uint32_t type = ctx->r[4].uw[0] & 0xffu, xyz = ctx->r[5].uw[0], rgba = ctx->r[7].uw[0],
                            st = ctx->r[8].uw[0], n = ctx->r[9].uw[0], adcMask = ctx->r[6].uw[0]; // bit i: vertex i closes no triangle
-            const uint32_t p = read32(rdram, 0x36f870);
+            const uint32_t p = read32(rdram, addr::prims_state);
             float m[16];
             const uint32_t at = matrixAddress(rdram, p);
             for (int i = 0; i < 16; ++i)
                 m[i] = readFloat(rdram, at + i * 4);
-            func_0x218fb8(rdram, ctx, rt);
+            orig::prims_strip(rdram, ctx, rt);
             ctx->pc = ra;
             drawImmediate(rdram, ra, type, xyz, rgba, st, n, p, m, adcMask);
         }
@@ -739,7 +740,7 @@ namespace tta
         {
             if (traceLevel() >= 6)
             {
-                const uint32_t ds = read32(rdram, 0x36f850);
+                const uint32_t ds = read32(rdram, addr::draw_state);
                 std::printf("[tta:2d] prim %x from %x: DS+0x6a0 %llx +0x6b0 %llx +0x6c0 %llx\n", type, ra,
                             static_cast<unsigned long long>(read64(rdram, ds + 0x6a0)),
                             static_cast<unsigned long long>(read64(rdram, ds + 0x6b0)),
@@ -752,7 +753,7 @@ namespace tta
                 return count(rdram, false);
 
             // The draw state (context 1 block at DS+0x100; PRMODE at DS+0x6b0: ABE 0x40, TME 0x10).
-            const uint32_t ds = read32(rdram, 0x36f850);
+            const uint32_t ds = read32(rdram, addr::draw_state);
             const uint64_t prmode = read64(rdram, ds + 0x6b0), alpha = read64(rdram, ds + 0x100),
                            test = read64(rdram, ds + 0x140), frameReg = read64(rdram, ds + 0x150),
                            tex0 = read64(rdram, ds + 0x1a0);
@@ -787,7 +788,7 @@ namespace tta
                                                                  static_cast<uint16_t>(targetHeight));
             }
             // The movie's sprites (0x22b050) draw the picture the backdrop already shows.
-            if (ra == 0x22b5ec)
+            if (ra == addr::ret_movie_sprite)
                 return count(rdram, false);
             // FRAME's FBMSK (its upper word): a draw that writes no colour channel only writes the alpha the game masks
             // with (EA Apt's masks): nothing to show.
@@ -799,7 +800,7 @@ namespace tta
             if (static int shown = 0; env("TTA_MODE1_PROBE") && rdram[(p + 0x90) & kMask] == 1 && shown < 2)
             {
                 ++shown;
-                const uint32_t rc = read32(rdram, read32(rdram, 0x36f350));
+                const uint32_t rc = read32(rdram, read32(rdram, addr::render_context));
                 std::printf("[tta:mode1] from %x: point (%g %g %g %g)\n  m:", ra, readFloat(rdram, xyz), readFloat(rdram, xyz + 4),
                             readFloat(rdram, xyz + 8), readFloat(rdram, xyz + 12));
                 for (int i = 0; i < 16; ++i)
@@ -823,7 +824,7 @@ namespace tta
             // scene's TEST still set (0x5080a in a battle), its Z no depth of the scene: it stays the overlay.
             // TTA_EFFECTS_IN_OVERLAY=1 for the old way.
             const uint32_t zTest = (test >> 17) & 3u;
-            const bool apt = ra >= 0x2c0000u && ra < 0x310000u;
+            const bool apt = ra >= addr::range_apt_begin && ra < addr::range_apt_end;
             const bool sceneEffect = ((test >> 16) & 1u) && zTest >= 2u && !apt && !env("TTA_EFFECTS_IN_OVERLAY");
             for (uint32_t i = 0; i < n; ++i)
             {
@@ -913,7 +914,7 @@ namespace tta
             if (fullScreenMask)
                 g_mask.clear();
             // 0x1c1d34 clears the frame's alpha before each highlight (tta_port.h, kHighlightMask): the mask image too.
-            if (fullScreenMask && ra == 0x1c1d34u && highlightMaskWanted())
+            if (fullScreenMask && ra == addr::ret_highlight_clear && highlightMaskWanted())
             {
                 bozo::render::Material clear = highlightMaskMaterial(bozo::render::Material{});
                 clear.depthTest = false;
@@ -1139,7 +1140,7 @@ namespace tta
             // Only untextured ones: the region title cards' map and caption (0x1c0b3c, 0x1c0f58) are textured sprites from
             // the same code, drawn over a black screen. They stay in the overlay (their shape kept in widescreen); in the
             // frame's list they came out white.
-            const bool filterSprite = !target && source < 0 && !picture && !apt && ra >= 0x1c0000u && ra < 0x1d3000u &&
+            const bool filterSprite = !target && source < 0 && !picture && !apt && ra >= addr::range_filters_begin && ra < addr::range_filters_end &&
                                       !filterSpritesInOverlay;
             // Into a target or from one: the 3D frame's list (the overlay is composited after it and samples nothing), in GS
             // screen space; a target's window (centred on 2048) spread over the screen rectangle the renderer maps onto it.
@@ -1287,7 +1288,7 @@ namespace tta
             // The GS scissor (SCISSOR_1, DS+0x110: x0 bits 0-10, x1 16-26, y0 32-42, y1 48-58, in the frame's pixels):
             // EA Apt clips its minimap and panels with it. The overlay has no clip of its own: the triangles are cut.
             {
-                const uint64_t scissor = read64(rdram, read32(rdram, 0x36f850) + 0x110);
+                const uint64_t scissor = read64(rdram, read32(rdram, addr::draw_state) + 0x110);
                 const float sx0 = 1792.0f + static_cast<float>(scissor & 0x7ffu),
                             sx1 = 1792.0f + static_cast<float>((scissor >> 16) & 0x7ffu) + 1.0f,
                             sy0 = 1824.0f + static_cast<float>((scissor >> 32) & 0x7ffu),
@@ -1424,7 +1425,7 @@ namespace tta
             static const bool trace = env("TTA_STR_TRACE") != nullptr;
             const uint32_t ra = ctx->r[31].uw[0], key = ctx->r[4].uw[0];
             const std::string k = trace ? guestString(rdram, key) : std::string();
-            func_0x190a68(rdram, ctx, rt);
+            orig::string_lookup(rdram, ctx, rt);
             ctx->r[2].ud[0] = statsHelpText(rdram, ra, ctx->r[2].uw[0]);
             static std::set<std::string> seen;
             if (trace && seen.insert(k).second)
@@ -1451,7 +1452,7 @@ namespace tta
             static std::set<std::string> seen;
             if (seen.insert(line).second)
                 std::printf("%s (frame %u)\n", line.c_str(), frame(rdram));
-            func_0x2d5970(rdram, ctx, rt);
+            orig::apt_call(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -1459,7 +1460,7 @@ namespace tta
         {
             const uint32_t ra = ctx->r[31].uw[0], name = ctx->r[5].uw[0], typeAt = ctx->r[6].uw[0], valueAt = ctx->r[7].uw[0];
             const std::string n = guestString(rdram, name, 24);
-            func_0x2d2190(rdram, ctx, rt);
+            orig::apt_binding_read(rdram, ctx, rt);
             // The binding's own variable: 0x2d2190 leaves its address in v1 (the value types).
             const uint32_t source = ctx->r[3].uw[0];
             // TTA_BIND_SET=<name>=<value>: that binding's variable set before each read (debugging: pm, the Perfect Mode
@@ -1493,7 +1494,7 @@ namespace tta
             if (traceLevel() >= 5 || (env("TTA_TEXT_TRACE") && seen.insert(guestString(rdram, a2)).second))
                 std::printf("[tta:text] frame %u: %x %x %x \"%s\" at (%.1f, %.1f)\n", frame(rdram), a0, a1, a2,
                             guestString(rdram, a2).c_str(), readFloat(rdram, a1 + 0x70), readFloat(rdram, a1 + 0x74));
-            func_0x1bbea0(rdram, ctx, rt);
+            orig::layout_string(rdram, ctx, rt);
             ctx->pc = ra;
         }
     }
@@ -1567,18 +1568,18 @@ namespace tta
 
     void installTwoD(bozo::port::Registry &registry)
     {
-        registry.registerFunction(0x1bbea0, layoutString);
-        registry.registerFunction(0x190a68, stringLookup);
+        registry.registerFunction(addr::layout_string, layoutString);
+        registry.registerFunction(addr::string_lookup, stringLookup);
         if (env("TTA_APT_TRACE"))
-            registry.registerFunction(0x2d5970, aptCallTrace);
+            registry.registerFunction(addr::apt_call, aptCallTrace);
         if (env("TTA_BIND_TRACE") || env("TTA_BIND_SET"))
-            registry.registerFunction(0x2d2190, bindingTrace);
-        registry.registerFunction(0x2c80e8, uploadCanvas);
-        registry.registerFunction(0x2221c8, uploadWaterLayer);
-        registry.registerFunction(0x1babe8, loadResource);
-        registry.registerFunction(0x219ca8, uploadGroup);
-        registry.registerFunction(0x218910, primitive);
-        registry.registerFunction(0x218fb8, strip);
+            registry.registerFunction(addr::apt_binding_read, bindingTrace);
+        registry.registerFunction(addr::apt_text_canvas, uploadCanvas);
+        registry.registerFunction(addr::water_layer_upload, uploadWaterLayer);
+        registry.registerFunction(addr::load_resource, loadResource);
+        registry.registerFunction(addr::texture_group_upload, uploadGroup);
+        registry.registerFunction(addr::prims_draw, primitive);
+        registry.registerFunction(addr::prims_strip, strip);
     }
 
     uint32_t resourceLoad(uint32_t payload)

@@ -52,17 +52,35 @@ endif()
 if(NOT EXISTS "${tta_symbols}")
   message(FATAL_ERROR "TTA: no symbol map for ${TTA_ELF_NAME} (${tta_symbols}): this release is not ported yet")
 endif()
+# And its own table of the addresses the port and the converters use (recomp/regions).
+string(TOLOWER "${TTA_ELF_NAME}" tta_region)
+set(tta_addresses ${CMAKE_SOURCE_DIR}/recomp/regions/${tta_region}.txt)
+if(NOT EXISTS "${tta_addresses}")
+  message(FATAL_ERROR "TTA: no address table for ${TTA_ELF_NAME} (${tta_addresses}): this release is not ported yet")
+endif()
 set(tta_gen ${CMAKE_BINARY_DIR}/tta_gen)
 file(MAKE_DIRECTORY ${tta_gen})
 file(GLOB tta_port_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/runtime/tta_*.cpp)
+
+# The table as the runtime's constants: tta_addresses.h (addr::) and tta_originals.h (orig::, the recompiled functions).
+set(tta_addresses_gen ${CMAKE_BINARY_DIR}/tta_addresses_gen) # bozo-recomp clears tta_gen when it runs
+file(GLOB tta_port_headers CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/runtime/tta_*.h)
+add_custom_command(OUTPUT ${tta_addresses_gen}/stamp
+  BYPRODUCTS ${tta_addresses_gen}/tta_addresses.h ${tta_addresses_gen}/tta_originals.h
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/tta_addresses.py ${tta_addresses} ${CMAKE_SOURCE_DIR}/runtime ${tta_addresses_gen}
+  COMMAND ${CMAKE_COMMAND} -E touch ${tta_addresses_gen}/stamp
+  DEPENDS ${tta_addresses} ${CMAKE_SOURCE_DIR}/tools/tta_addresses.py ${tta_port_sources} ${tta_port_headers}
+  COMMENT "Writing the addresses of ${TTA_ELF_NAME}")
+add_custom_target(tta_addresses_generate DEPENDS ${tta_addresses_gen}/stamp)
 
 # The externals list: library and kernel functions named by the symbol map become stubs the runtime answers; every
 # address the port registers (tools/tta_overrides_list.py scans runtime/) becomes an override.
 set(tta_externals ${tta_gen}/tta_externals.txt)
 add_custom_command(OUTPUT ${tta_externals}
-  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/tta_overrides_list.py ${CMAKE_SOURCE_DIR}/runtime ${tta_gen}/tta_overrides.txt
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/tta_overrides_list.py ${CMAKE_SOURCE_DIR}/runtime ${tta_addresses} ${tta_gen}/tta_overrides.txt
   COMMAND bozo-externals ${tta_elf} ${tta_externals} --symbols ${tta_symbols} --overrides ${tta_gen}/tta_overrides.txt
-  DEPENDS bozo-externals ${tta_elf} ${tta_symbols} ${CMAKE_SOURCE_DIR}/tools/tta_overrides_list.py ${tta_port_sources}
+  DEPENDS bozo-externals ${tta_elf} ${tta_symbols} ${CMAKE_SOURCE_DIR}/tools/tta_overrides_list.py
+          ${CMAKE_SOURCE_DIR}/tools/tta_addresses.py ${tta_addresses} ${tta_port_sources}
   COMMENT "Listing the externals of ${TTA_ELF_NAME}")
 
 set(tta_chunks 32)
@@ -91,8 +109,9 @@ target_compile_options(tta_game PRIVATE -O1 -w -ffp-contract=off)
 set(tta_audio_gen ${CMAKE_BINARY_DIR}/tta_audio_gen)
 set(tta_audio_outputs ${tta_audio_gen}/tta_audio_modules.h ${tta_audio_gen}/libsd_iop.cpp ${tta_audio_gen}/audiopf_iop.cpp)
 add_custom_command(OUTPUT ${tta_audio_outputs}
-  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/tta_bozo_audio.py ${TTA_GAME_DIR} ${tta_audio_gen} ${BOZO_ENGINE_DIR}
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/tta_bozo_audio.py ${TTA_GAME_DIR} ${tta_audio_gen} ${BOZO_ENGINE_DIR} ${tta_addresses}
   DEPENDS ${TTA_GAME_DIR}/MODULES/LIBSD.IRX ${TTA_GAME_DIR}/MODULES/AUDIOPF.IRX ${CMAKE_SOURCE_DIR}/tools/tta_bozo_audio.py
+          ${CMAKE_SOURCE_DIR}/tools/tta_addresses.py ${tta_addresses}
           ${BOZO_ENGINE_DIR}/tools/native_irx/relocate.py ${BOZO_ENGINE_DIR}/tools/native_irx/recompile.py
   COMMENT "Statically compiling EA's sound driver and LIBSD (strict mode)")
 add_library(tta_audio_code OBJECT ${tta_audio_gen}/libsd_iop.cpp ${tta_audio_gen}/audiopf_iop.cpp)
@@ -104,8 +123,8 @@ set(tta_vu0_gen ${CMAKE_BINARY_DIR}/tta_vu0_gen)
 file(MAKE_DIRECTORY ${tta_vu0_gen})
 set(tta_vu0_programs ${tta_vu0_gen}/tta_vu0_programs.cpp) # bozo-recomp clears tta_gen when it runs
 add_custom_command(OUTPUT ${tta_vu0_programs}
-  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/tta_vu0_gen.py ${tta_elf} ${tta_vu0_programs}
-  DEPENDS ${tta_elf} ${CMAKE_SOURCE_DIR}/tools/tta_vu0_gen.py
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/tta_vu0_gen.py ${tta_elf} ${tta_vu0_programs} ${tta_addresses}
+  DEPENDS ${tta_elf} ${CMAKE_SOURCE_DIR}/tools/tta_vu0_gen.py ${CMAKE_SOURCE_DIR}/tools/tta_addresses.py ${tta_addresses}
   COMMENT "Translating the VU0 microprograms")
 add_custom_target(tta_vu0_generate DEPENDS ${tta_vu0_programs})
 
@@ -123,14 +142,15 @@ set(tta_meshes ${CMAKE_BINARY_DIR}/meshes)
 add_custom_command(OUTPUT ${tta_meshes}/index.txt
   COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/tta_meshes.py ${TTA_GAME_DIR} ${tta_meshes}
   DEPENDS ${tta_elf} ${CMAKE_SOURCE_DIR}/tools/tta_meshes.py ${CMAKE_SOURCE_DIR}/tools/tta_textures.py
+          ${CMAKE_SOURCE_DIR}/tools/tta_addresses.py ${tta_addresses}
   COMMENT "Converting the disc's meshes (once, ~1 min)")
 add_custom_target(tta_meshes_generate DEPENDS ${tta_meshes}/index.txt)
 
 add_executable(tta-headless ${tta_port_sources} ${tta_vu0_programs} $<TARGET_OBJECTS:tta_audio_code>)
 set_source_files_properties(${tta_vu0_programs} PROPERTIES COMPILE_OPTIONS "-O2;-ffp-contract=off;-frounding-math")
-add_dependencies(tta-headless tta_vu0_generate tta_textures_generate tta_meshes_generate)
+add_dependencies(tta-headless tta_addresses_generate tta_vu0_generate tta_textures_generate tta_meshes_generate)
 target_link_libraries(tta-headless PRIVATE tta_game bozo_host)
-target_include_directories(tta-headless PRIVATE ${tta_audio_gen})
+target_include_directories(tta-headless PRIVATE ${tta_audio_gen} ${tta_addresses_gen})
 set_source_files_properties(${CMAKE_SOURCE_DIR}/runtime/tta_audio.cpp PROPERTIES OBJECT_DEPENDS ${tta_audio_gen}/tta_audio_modules.h)
 target_compile_definitions(tta-headless PRIVATE TTA_DEFAULT_ELF="${tta_elf}" TTA_DEFAULT_ISO="${TTA_ISO}"
                                                 TTA_SYMBOL_MAP="${tta_symbols}" TTA_TEXTURE_DIR="${tta_textures}"
@@ -143,7 +163,7 @@ endif()
 if(TTA_WINDOW)
   add_executable(tta ${tta_port_sources} ${tta_vu0_programs} $<TARGET_OBJECTS:tta_audio_code>)
   target_link_libraries(tta PRIVATE tta_game bozo_host bozo_app)
-  add_dependencies(tta tta_vu0_generate tta_textures_generate tta_meshes_generate)
+  add_dependencies(tta tta_addresses_generate tta_vu0_generate tta_textures_generate tta_meshes_generate)
   if(WIN32)
     # The window's icon (docs/branding/make_logo.py tta), the UTF-8 manifest and the version information.
     enable_language(RC)
@@ -154,7 +174,7 @@ if(TTA_WINDOW)
       set_target_properties(tta PROPERTIES WIN32_EXECUTABLE TRUE)
     endif()
   endif()
-  target_include_directories(tta PRIVATE ${tta_audio_gen})
+  target_include_directories(tta PRIVATE ${tta_audio_gen} ${tta_addresses_gen})
   target_compile_definitions(tta PRIVATE TTA_WITH_WINDOW TTA_DEFAULT_ELF="${tta_elf}" TTA_DEFAULT_ISO="${TTA_ISO}"
                                          TTA_SYMBOL_MAP="${tta_symbols}" TTA_TEXTURE_DIR="${tta_textures}"
                                                 TTA_MESH_DIR="${tta_meshes}")

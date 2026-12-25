@@ -21,16 +21,19 @@ Record file (written by the port's VU0 recorder): per call u32 entry, then the s
 vf[32] (4 x u32), acc (4 x u32), vi[16] (u32), u32 q, i, p, r, status, mac, clip, cmsar0 (1252 bytes per record).
 """
 import argparse
+import os
 import struct
 import sys
 
-IMAGES = [0x249A84, 0x239D94]  # file offsets of the two VU0 microcode images (VIF MPG packets) in the ELF
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tta_addresses  # noqa: E402
 
 
 def load_code(path):
     d = open(path, 'rb').read()
     mem = {}
-    for off in IMAGES:
+    # The two VU0 microcode images (VIF MPG packets) in the ELF, by the table of its release.
+    for _, off in tta_addresses.for_elf(path).vu0_images:
         p = off
         for _ in range(16):
             w = struct.unpack_from('<I', d, p)[0]

@@ -6,6 +6,7 @@
 //  - user commands: the game's go to the driver's handlers (submitCommand), the driver's to the handlers the game
 //    registered in libsif's table (sceSifSetCmdBuffer / sceSifAddCmdHandler), run one at a time as SIF interrupts.
 #include "tta_audio.h"
+#include "tta_addresses.h"
 
 #include "bozo/ee/kernel.h"
 #include "bozo/native/compiled_libraries.h"
@@ -27,8 +28,8 @@ namespace tta
     {
         // libsif's command data in SLUS_210.27 (sceSifInitCmd 0x32a278): the packet buffer the SIF interrupt hands to
         // a handler, and the user handler table's address and entry count (sceSifSetCmdBuffer 0x32a530 writes them).
-        constexpr uint32_t kSifCommandData = 0x41b018;
-        constexpr uint32_t kPacketBuffer = 0x41af40;
+        constexpr uint32_t kSifCommandData = addr::sif_command_data;
+        constexpr uint32_t kPacketBuffer = addr::sif_packet_buffer;
         constexpr uint32_t kSetSreg = 0x80000001u;
 
         std::unique_ptr<bozo::native::irx::CompiledLibraries> sound;
@@ -193,8 +194,8 @@ namespace tta
 
     void installAudioOverrides(bozo::port::Registry &registry)
     {
-        registry.registerFunction(0x32a748, sendCommand); // sceSifSendCmd
-        registry.registerFunction(0x32a788, sendCommand); // isceSifSendCmd
+        registry.registerFunction(addr::sce_sif_send_cmd, sendCommand); // sceSifSendCmd
+        registry.registerFunction(addr::isce_sif_send_cmd, sendCommand); // isceSifSendCmd
     }
 
     void audioState(bozo::state::Archive &a)

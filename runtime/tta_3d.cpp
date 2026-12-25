@@ -8,7 +8,8 @@
 // terrain, trees) carries its own instance matrix in its geometry (in the converted mesh).
 #include "tta_port.h"
 
-#include "tta_functions.h"
+#include "tta_addresses.h"
+#include "tta_originals.h"
 
 #include "bozo/render/renderer.h"
 
@@ -79,7 +80,7 @@ namespace tta
             return level;
         }
 
-        uint32_t frame(const uint8_t *rdram) { return read32(rdram, 0x3b5720); }
+        uint32_t frame(const uint8_t *rdram) { return read32(rdram, addr::frame_counter); }
 
         std::string meshDir()
         {
@@ -994,7 +995,7 @@ namespace tta
                 std::memcpy(&f, &bits, 4);
                 return f;
             };
-            const float time = readFloat(rdram, read32(rdram, 0x36f850) + 0x530);
+            const float time = readFloat(rdram, read32(rdram, addr::draw_state) + 0x530);
             const float p[4] = {asFloat(static_cast<uint32_t>(xy)), asFloat(static_cast<uint32_t>(xy >> 32)),
                                 asFloat(static_cast<uint32_t>(zw)), asFloat(static_cast<uint32_t>(zw >> 32))};
             for (int c = 0; c < 2; ++c)
@@ -1178,7 +1179,7 @@ namespace tta
             else
                 std::memcpy(matrix, screen, sizeof(matrix));
             // The scene's fog (fog_spec 1): K at DS+0x54c, FOGCOL at DS+0x720 (R, G, B bytes).
-            const uint32_t ds = read32(rdram, 0x36f850);
+            const uint32_t ds = read32(rdram, addr::draw_state);
             const float fogK = readFloat(rdram, ds + 0x54c);
             const uint32_t fogColour = read32(rdram, ds + 0x720) & 0xffffffu;
             if (traceLevel() >= 2)
@@ -1350,7 +1351,7 @@ namespace tta
         {
             // Only the passes into the displayed frame (FBP 0 / 0x70, the draw state's FRAME_1 at DS+0x150): an
             // off-screen pass has its own camera and target (not drawn yet).
-            const uint32_t ds = read32(rdram, 0x36f850), fbp = read32(rdram, ds + 0x150) & 0x1ffu;
+            const uint32_t ds = read32(rdram, addr::draw_state), fbp = read32(rdram, ds + 0x150) & 0x1ffu;
             if (fbp != 0 && fbp != 0x70)
             {
                 count(rdram, g_offscreen);
@@ -1396,7 +1397,7 @@ namespace tta
                 {
                     // RC+0x2e0: object (RC+0x20) -> GS screen, the 2048 centre and Z range in it (= RC+0x1a0, world ->
                     // screen, while RC+0x20 is the identity: terrain). A type-21 node's instance matrix comes on top.
-                    const uint32_t rc = read32(rdram, read32(rdram, 0x36f350));
+                    const uint32_t rc = read32(rdram, read32(rdram, addr::render_context));
                     float screen[16];
                     for (int i = 0; i < 16; ++i)
                         screen[i] = readFloat(rdram, rc + 0x2e0 + i * 4);
@@ -1523,7 +1524,7 @@ namespace tta
             {
                 std::printf("[tta:3d] shader type %u:", i);
                 for (uint32_t w = 0; w < 0x44; w += 4)
-                    std::printf(" %x", read32(rdram, 0x35f690 + i * 0x44 + w));
+                    std::printf(" %x", read32(rdram, addr::shader_type_table + i * 0x44 + w));
                 std::printf("\n");
             }
         }
@@ -1548,7 +1549,7 @@ namespace tta
             }
             if (rdram[(node + 0x58) & kMask] != 0 && rdram[(read32(rdram, node) + 0x88) & kMask] != 21)
                 drawFor(rdram, node);
-            func_0x1bdbe8(rdram, ctx, rt);
+            orig::llobj_render(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -1573,7 +1574,7 @@ namespace tta
                 const float wide = kept / kWideSqueeze;
                 std::memcpy(rdram + ((dims + 0x28) & kMask), &wide, 4);
             }
-            func_0x2111f8(rdram, ctx, rt);
+            orig::camera_setup(rdram, ctx, rt);
             if (widen)
             {
                 std::memcpy(rdram + ((dims + 0x28) & kMask), &kept, 4);
@@ -1613,7 +1614,7 @@ namespace tta
             }
             if (env("TTA_MIST_AT_REST"))
                 drawFor(rdram, ctx->r[4].uw[0] - 0x28);
-            func_0x2221b8(rdram, ctx, rt);
+            orig::water_render(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -1622,7 +1623,7 @@ namespace tta
         {
             const uint32_t ra = ctx->r[31].uw[0], node = ctx->r[4].uw[0] - 0x28;
             drawFor(rdram, node);
-            func_0x221178(rdram, ctx, rt);
+            orig::type21_render(rdram, ctx, rt);
             ctx->pc = ra;
         }
     }
@@ -1649,7 +1650,7 @@ namespace tta
                 }
             }
             // Type 0 (0x2207a8: the ground, rocks, static objects; instance = node + 0x28): drawn natively.
-            if (Address == 0x2207a8)
+            if (Address == addr::type0_render)
                 drawFor(rdram, a0 - 0x28);
             Original(rdram, ctx, rt);
             // Type 5 (0x221760: set 1, the instance's packet at inst+8 like type 0): drawn after the game's render,
@@ -1657,13 +1658,13 @@ namespace tta
             static const bool noType5 = env("TTA_NO_TYPE5") != nullptr, noType4 = env("TTA_NO_TYPE4") != nullptr;
             // Type 4 (0x220330: set 0's program 0x3b38, the flames, Cobj 19-21): likewise after the game's render, which
             // sets its additive ALPHA (0x48) and the colour animation's weights.
-            if (Address == 0x220330 && !noType4)
+            if (Address == addr::type4_render && !noType4)
                 drawFor(rdram, a0 - 0x28);
-            if (Address == 0x221760 && !noType5)
+            if (Address == addr::type5_render && !noType5)
             {
                 if (traceLevel() >= 2)
                 {
-                    const uint32_t ds = read32(rdram, 0x36f850);
+                    const uint32_t ds = read32(rdram, addr::draw_state);
                     static uint32_t n = 0;
                     if (n++ < 8)
                         std::printf("[tta:3d] type 5 node %x: ALPHA_1 %llx TEST_1 %llx PRMODE %x ZBUF_1 %llx\n", a0 - 0x28,
@@ -1754,7 +1755,7 @@ namespace tta
                 // Every character draw of the frame, before the off-screen filter: the target, the mode (G+0x2b0), the
                 // fade, the sections, the light's constant term, the shine layer's inputs (0x20000: inst+0x10 / +0x14,
                 // the scales 0x377a84 / 0x377a88 and colour 0x377a90, its lights G+0xa0) and the scene's ALPHA / FBMSK.
-                const uint32_t g = read32(rdram, 0x403a60), ds = read32(rdram, 0x36f850), inst = node + 0x28;
+                const uint32_t g = read32(rdram, addr::skin_context), ds = read32(rdram, addr::draw_state), inst = node + 0x28;
                 const uint32_t frameReg = read32(rdram, ds + 0x154);
                 std::printf("[tta:report] skin node %x record %x fbp %x fbmsk %08x mode %x fade %u sections %08x %08x %08x %08x "
                             "C0 %.3f %.3f %.3f | inst+10 %x +14 %x scales %.3f %.3f colour %.3f %.3f %.3f | C0' %.3f %.3f %.3f "
@@ -1763,8 +1764,8 @@ namespace tta
                             rdram[(g + 0x2bc) & kMask], read32(rdram, g + 0x280), read32(rdram, g + 0x284),
                             read32(rdram, g + 0x288), read32(rdram, g + 0x28c), readFloat(rdram, g), readFloat(rdram, g + 4),
                             readFloat(rdram, g + 8), read32(rdram, inst + 0x10), read32(rdram, inst + 0x14),
-                            readFloat(rdram, 0x377a84), readFloat(rdram, 0x377a88), readFloat(rdram, 0x377a90),
-                            readFloat(rdram, 0x377a94), readFloat(rdram, 0x377a98), readFloat(rdram, g + 0xa0),
+                            readFloat(rdram, addr::shine_scale_a), readFloat(rdram, addr::shine_scale_b), readFloat(rdram, addr::shine_colour_r),
+                            readFloat(rdram, addr::shine_colour_g), readFloat(rdram, addr::shine_colour_b), readFloat(rdram, g + 0xa0),
                             readFloat(rdram, g + 0xa4), readFloat(rdram, g + 0xa8),
                             static_cast<unsigned long long>(read64(rdram, ds + 0x100)));
                 std::fflush(stdout);
@@ -1772,7 +1773,7 @@ namespace tta
             // Only the passes into the displayed frame (FBP 0 / 0x70): a character is also drawn into off-screen targets
             // (shadows, reflections) with other cameras.
             {
-                const uint32_t ds = read32(rdram, 0x36f850), fbp = read32(rdram, ds + 0x150) & 0x1ffu;
+                const uint32_t ds = read32(rdram, addr::draw_state), fbp = read32(rdram, ds + 0x150) & 0x1ffu;
                 if (fbp != 0 && fbp != 0x70)
                     return;
             }
@@ -1787,7 +1788,7 @@ namespace tta
             const auto it = mesh->byOffset.find(offset);
             if (it == mesh->byOffset.end() || it->second.kind != 3)
                 return;
-            const uint32_t g = read32(rdram, 0x403a60);
+            const uint32_t g = read32(rdram, addr::skin_context);
             // Its key for frames between the game's: the node, and the layer's mode (G+0x2b0: one node is drawn in
             // several passes a frame), for everything it queues until it returns.
             struct KeyScope
@@ -1840,7 +1841,7 @@ namespace tta
             float w[16];
             for (int i = 0; i < 16; ++i)
                 w[i] = readFloat(rdram, placement + i * 4);
-            const uint32_t rc = read32(rdram, read32(rdram, 0x36f350));
+            const uint32_t rc = read32(rdram, read32(rdram, addr::render_context));
             float clip[16], viewport[16] = {}, screen[16], matrix[16];
             for (int i = 0; i < 16; ++i)
                 clip[i] = readFloat(rdram, rc + 0x260 + i * 4);
@@ -1976,7 +1977,7 @@ namespace tta
                 const uint32_t e = g - 0x1d0;
                 const uint32_t cur = read32(rdram, e + 0xe0), base = read32(rdram, e + 0xe4), stamp = read32(rdram, e + 0xe8);
                 std::printf("[tta:skin5] %s %u E %x G+0x290 %x E+0xe0 %x E+0xe4 %x E+0xe8 %x frameid %x\n", type.c_str(), index, e, bones,
-                            cur, base, stamp, read32(rdram, 0x35fc94));
+                            cur, base, stamp, read32(rdram, addr::pose_frame_id));
                 const uint32_t ptrs[3] = {cur, base, base + 64 * 64};
                 for (uint32_t p : ptrs)
                 {
@@ -2131,7 +2132,7 @@ namespace tta
                     {
                         material.textured = false;
                         material.blend = bozo::render::Material::Blend::Alpha;
-                        const uint32_t fbmsk = read32(rdram, read32(rdram, 0x36f850) + 0x154);
+                        const uint32_t fbmsk = read32(rdram, read32(rdram, addr::draw_state) + 0x154);
                         uint8_t mask = 0;
                         for (uint32_t c = 0; c < 4; ++c)
                             if (((fbmsk >> (c * 8)) & 0xffu) != 0xffu)
@@ -2155,7 +2156,7 @@ namespace tta
                         }
                         Deferred &d = job(material, nullptr);
                         d.silhouette = true;
-                        d.silhouetteColour = read32(rdram, read32(rdram, 0x36f850) + 0x720) & 0xffffffu;
+                        d.silhouetteColour = read32(rdram, read32(rdram, addr::draw_state) + 0x720) & 0xffffffu;
                         continue;
                     }
                     if (mode & 0x1200u)
@@ -2372,7 +2373,7 @@ namespace tta
                             for (int c = 0; c < 4; ++c)
                                 sum[c] += (v.rgba >> (c * 8)) & 0xffu;
                         const double k = triangles.empty() ? 1.0 : static_cast<double>(triangles.size());
-                        const uint32_t ds = read32(rdram, 0x36f850);
+                        const uint32_t ds = read32(rdram, addr::draw_state);
                         std::printf("[tta:skinmode] frame %u scbm %u mode %x (x%u) fade %u sections %08x %08x tex %llx %ux%u "
                                     "lit %.0f %.0f %.0f a %.0f, %zu tris, ALPHA %llx ZBUF %llx FOGCOL %06x\n",
                                     frame(rdram), index, mode, n, fade, read32(rdram, g + 0x280), read32(rdram, g + 0x284),
@@ -2385,7 +2386,7 @@ namespace tta
                 }
                 if ((mode & 0x80000u) && !env("TTA_SKIN_SILHOUETTE_TEXTURED"))
                 {
-                    const uint32_t fogColour = read32(rdram, read32(rdram, 0x36f850) + 0x720) & 0xffffffu;
+                    const uint32_t fogColour = read32(rdram, read32(rdram, addr::draw_state) + 0x720) & 0xffffffu;
                     for (auto &v : triangles)
                         v.rgba = (v.rgba & 0xff000000u) | fogColour;
                     material.textured = false;
@@ -2394,7 +2395,7 @@ namespace tta
                     // 0x00ffffff, colour masked, only the frame's alpha written (a mask for a later pass): drawn in
                     // colour it turned the party white wherever the fog colour is white (Company Might's targets,
                     // the selected character in the sunny forest).
-                    const uint32_t fbmsk = read32(rdram, read32(rdram, 0x36f850) + 0x154);
+                    const uint32_t fbmsk = read32(rdram, read32(rdram, addr::draw_state) + 0x154);
                     uint8_t mask = 0;
                     for (uint32_t c = 0; c < 4; ++c)
                         if (((fbmsk >> (c * 8)) & 0xffu) != 0xffu)
@@ -2454,7 +2455,7 @@ namespace tta
         {
             const uint32_t ra = ctx->r[31].uw[0];
             ++g_inVisualEntity;
-            func_0x1b1b18(rdram, ctx, rt);
+            orig::visual_entity_draw(rdram, ctx, rt);
             --g_inVisualEntity;
             ctx->pc = ra;
         }
@@ -2486,7 +2487,7 @@ namespace tta
                     std::printf("[tta:anim] frame %u: %u updates, %u samplings (%u gave 0), %u stopped inside\n", frame(rdram), calls, g_samplerCalls, g_samplerZero, g_deferred);
                 lastFrame = frame(rdram);
             }
-            func_0x137800(rdram, ctx, rt);
+            orig::anim_update(rdram, ctx, rt);
             if (rt->stopDeferred || ctx->pc != ra)
                 ++g_deferred;
             ctx->pc = ra;
@@ -2496,7 +2497,7 @@ namespace tta
         void sample(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0], e = ctx->r[4].uw[0];
-            func_0x13ea30(rdram, ctx, rt);
+            orig::anim_sample(rdram, ctx, rt);
             ctx->pc = ra;
             ++g_samplerCalls;
             if (ctx->r[2].uw[0] == 0)
@@ -2517,7 +2518,7 @@ namespace tta
         void skeletonRecord(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0], e = ctx->r[4].uw[0];
-            func_0x13a260(rdram, ctx, rt);
+            orig::skeleton_record(rdram, ctx, rt);
             ctx->pc = ra;
             static uint32_t printed = 0;
             const char *probe = env("TTA_ANIM_PROBE");
@@ -2535,7 +2536,7 @@ namespace tta
         void buildPose(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0], e = ctx->r[4].uw[0];
-            func_0x133298(rdram, ctx, rt);
+            orig::pose_build(rdram, ctx, rt);
             ctx->pc = ra;
             ++g_poseCalls;
             static uint32_t posePrinted = 0;
@@ -2564,7 +2565,7 @@ namespace tta
                 return;
             int16_t stamp, id, which;
             std::memcpy(&stamp, rdram + ((e + 0xe8) & kMask), 2);
-            std::memcpy(&id, rdram + 0x35fc94, 2);
+            std::memcpy(&id, rdram + addr::pose_frame_id, 2);
             std::memcpy(&which, rdram + ((e + 8) & kMask), 2);
             std::printf("[tta:char] %s from %x: E %x *E %x stamp %d (frame id %d) E+0xe0 %x E+0xe4 %x E+4 %x E+8 %d E+0xc %x "
                         "E+0x474 %.3g E+0x460 %x\n",
@@ -2587,7 +2588,7 @@ namespace tta
                 }
             }
             noteCharacter(rdram, ctx->r[4].uw[0], ra, "0x225920");
-            func_0x225920(rdram, ctx, rt);
+            orig::skin_context_set(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -2596,7 +2597,7 @@ namespace tta
         {
             const uint32_t ra = ctx->r[31].uw[0];
             noteCharacter(rdram, ctx->r[4].uw[0] - 0x1d0, ra, "0x2251b0");
-            func_0x2251b0(rdram, ctx, rt);
+            orig::skin_context_set_chr(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -2606,13 +2607,13 @@ namespace tta
             const uint32_t ra = ctx->r[31].uw[0];
             if (const char *f = env("TTA_SHADOW_PROBE"); f && frame(rdram) == static_cast<uint32_t>(std::atoi(f)))
             {
-                const uint32_t block = ctx->r[5].uw[0], g = read32(rdram, 0x403a60);
+                const uint32_t block = ctx->r[5].uw[0], g = read32(rdram, addr::skin_context);
                 std::printf("[tta:vublock] from %x G %x G+298 %x G+2b4 %x:\n", ra, g, read32(rdram, g + 0x298), read32(rdram, g + 0x2b4));
                 for (int q = 0; q < 14; ++q)
                     std::printf("  %2d: %g %g %g %g\n", q, readFloat(rdram, block + q * 16), readFloat(rdram, block + q * 16 + 4),
                                 readFloat(rdram, block + q * 16 + 8), readFloat(rdram, block + q * 16 + 12));
             }
-            func_0x21d438(rdram, ctx, rt);
+            orig::vu_block_upload(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -2631,8 +2632,8 @@ namespace tta
         {
             if (g_shadowWorld.size() < 3)
                 return;
-            const uint32_t g = read32(rdram, 0x403a60), lightAt = read32(rdram, g + 0x298);
-            const uint32_t light = lightAt ? lightAt : 0x377990u;
+            const uint32_t g = read32(rdram, addr::skin_context), lightAt = read32(rdram, g + 0x298);
+            const uint32_t light = lightAt ? lightAt : addr::shadow_default_light;
             float d[3] = {readFloat(rdram, light), readFloat(rdram, light + 4), readFloat(rdram, light + 8)};
             const float dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             if (!(dl > 0.0f))
@@ -2895,7 +2896,7 @@ namespace tta
             // traversal, the ground came later: closed volumes counted nothing (only the near plane's cuts, the
             // straight-edged wedges by the camera).
             const char *alpha = env("TTA_SHADOW_ALPHA");
-            const uint32_t gameStrength = (lightAt ? read32(rdram, g + 0x2b4) : read32(rdram, 0x3779a0)) & 0xffu;
+            const uint32_t gameStrength = (lightAt ? read32(rdram, g + 0x2b4) : read32(rdram, addr::shadow_strength)) & 0xffu;
             const uint32_t strength = alpha ? static_cast<uint32_t>(std::strtoul(alpha, nullptr, 0)) : gameStrength;
             std::memcpy(q.matrix, m, sizeof(q.matrix));
             q.strength = strength;
@@ -3072,12 +3073,12 @@ namespace tta
             const char *dump = env("TTA_POST_DUMP");
             const bool on = dump && frame(rdram) >= static_cast<uint32_t>(std::atoi(dump)) &&
                             frame(rdram) < static_cast<uint32_t>(std::atoi(dump)) + 2;
-            const uint32_t a0 = ctx->r[4].uw[0], before = read32(rdram, 0x3b5bf8);
+            const uint32_t a0 = ctx->r[4].uw[0], before = read32(rdram, addr::packet_pointer);
             Original(rdram, ctx, rt);
             if (on)
             {
                 static int n = 0;
-                const uint32_t after = read32(rdram, 0x3b5bf8);
+                const uint32_t after = read32(rdram, addr::packet_pointer);
                 char path[128];
                 std::snprintf(path, sizeof(path), "D:/TLOTR_TTA_Recomp/build/post_%x_%d.bin", Address, n++);
                 if (after > before && after - before < 0x100000)
@@ -3086,7 +3087,7 @@ namespace tta
                         std::fwrite(rdram + (before & kMask), 1, after - before, f);
                         std::fclose(f);
                     }
-                const uint32_t ds = read32(rdram, 0x36f850);
+                const uint32_t ds = read32(rdram, addr::draw_state);
                 std::printf("[tta:post] frame %u %x(a0 %x): %u bytes at %x -> %s; FRAME_1 %llx TEST %llx ALPHA %llx ZBUF %llx\n",
                             frame(rdram), Address, a0, after - before, before, path,
                             static_cast<unsigned long long>(read64(rdram, ds + 0x150)),
@@ -3132,7 +3133,7 @@ namespace tta
                     lastFrame = frame(rdram) / 30, shown = 0;
                 if (shown++ < 2)
                 {
-                    const uint32_t ds = read32(rdram, 0x36f850);
+                    const uint32_t ds = read32(rdram, addr::draw_state);
                     std::printf("[tta:rings] frame %u list %x layer %u n %u ALPHA %llx TEST %llx ZBUF %llx\n", frame(rdram), list,
                                 layer, n, (unsigned long long)read64(rdram, ds + 0x100), (unsigned long long)read64(rdram, ds + 0x140),
                                 (unsigned long long)read64(rdram, ds + 0x120));
@@ -3147,11 +3148,11 @@ namespace tta
                     std::fflush(stdout);
                 }
             }
-            func_0x21e270(rdram, ctx, rt);
+            orig::rings_draw(rdram, ctx, rt);
             ctx->pc = ra;
             if (off || n == 0)
                 return;
-            const uint32_t ds = read32(rdram, 0x36f850);
+            const uint32_t ds = read32(rdram, addr::draw_state);
             {
                 const uint32_t fbp = read32(rdram, ds + 0x150) & 0x1ffu;
                 if (fbp != 0 && fbp != 0x70)
@@ -3175,7 +3176,7 @@ namespace tta
             for (int r = 0; r < 3; ++r)
                 inv[12 + r] = -(inv[r] * m[12] + inv[4 + r] * m[13] + inv[8 + r] * m[14]);
             inv[15] = 1.0f;
-            const uint32_t rc = read32(rdram, read32(rdram, 0x36f350));
+            const uint32_t rc = read32(rdram, read32(rdram, addr::render_context));
             float screen[16];
             for (int i = 0; i < 16; ++i)
                 screen[i] = readFloat(rdram, rc + 0x1a0 + i * 4);
@@ -3185,7 +3186,7 @@ namespace tta
             {
                 if (shape >= 13)
                     return;
-                const uint32_t at = read32(rdram, 0x403718 + shape * 8), qwords = read32(rdram, 0x403718 + shape * 8 + 4);
+                const uint32_t at = read32(rdram, addr::ring_strips + shape * 8), qwords = read32(rdram, addr::ring_strips + shape * 8 + 4);
                 if (at < 0x100000u || at >= 0x2000000u || qwords < 2)
                     return;
                 const uint32_t count = std::min<uint32_t>(read32(rdram, at + 4) & 0x7fffu, qwords - 2);
@@ -3317,14 +3318,14 @@ namespace tta
                 return;
             }
             const auto c = [&](int q, int i) { return readFloat(rdram, packet + 0x10u + static_cast<uint32_t>(q - 24) * 16u + i * 4u); };
-            const uint32_t ds = read32(rdram, 0x36f850);
+            const uint32_t ds = read32(rdram, addr::draw_state);
             const uint32_t fbp = read32(rdram, ds + 0x150) & 0x1ffu;
             if (fbp != 0 && fbp != 0x70)
             {
                 ++g_glowOtherFbp;
                 return;
             }
-            const uint32_t rc = read32(rdram, read32(rdram, 0x36f350));
+            const uint32_t rc = read32(rdram, read32(rdram, addr::render_context));
             float m[16];
             for (int i = 0; i < 16; ++i)
                 m[i] = readFloat(rdram, rc + 0x2e0 + i * 4);
@@ -3706,7 +3707,7 @@ namespace tta
             g_glowZbuf = 0;
             g_glowHasAlpha = g_glowHasTest = g_glowHasTex0 = false;
             g_inGlow = true;
-            func_0x21f980(rdram, ctx, rt);
+            orig::glows_render(rdram, ctx, rt);
             g_inGlow = false;
             if (!env("TTA_NO_GLOWS"))
                 drawGlow(rdram, s);
@@ -3756,7 +3757,7 @@ namespace tta
                 if (ra == dumpRa && c.first < 3)
                 {
                     const uint32_t at = ctx->r[4].uw[0];
-                    const uint32_t ds = read32(rdram, 0x36f850);
+                    const uint32_t ds = read32(rdram, addr::draw_state);
                     std::printf("[tta:chaindump] frame %u ra %x block %u: %u qwords at %x; FRAME %llx ALPHA %llx TEST %llx TEX0 %llx\n",
                                 frame(rdram), ra, c.first, ctx->r[5].uw[0], at,
                                 (unsigned long long)read64(rdram, ds + 0x150), (unsigned long long)read64(rdram, ds + 0x100),
@@ -3808,7 +3809,7 @@ namespace tta
                         }
                 }
             }
-            func_0x2163c8(rdram, ctx, rt);
+            orig::chain_append(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -3835,7 +3836,7 @@ namespace tta
                 if (at >= 93u)
                     i = 124u - at;
             }
-            return sign * readFloat(rdram, 0x403788u + i * 4u);
+            return sign * readFloat(rdram, addr::water_sine + i * 4u);
         }
 
         // The animator's own output (a VIF stream for the mist's VU1 program: per edge a GIF tag, the strip's positions as
@@ -3922,7 +3923,7 @@ namespace tta
             const float amplitude = static_cast<float>(read16(rdram, geometry + 0xe)) * 0.001f;
             if (!subdivisions || !count || count > 4096 || !edges)
                 return;
-            const uint32_t ds = read32(rdram, 0x36f850);
+            const uint32_t ds = read32(rdram, addr::draw_state);
             const uint64_t tex0 = read64(rdram, ds + 0x1a0);
             const auto texture = effectTexture(rdram, record, tex0);
             // A layer textured with one of the screen filters' targets (TBP0 0x3800: the blurred copy of the frame) is a
@@ -3931,7 +3932,7 @@ namespace tta
             // layer is left out until the target can be mapped onto it. TTA_MIST_TARGET_GREY=1 for the old way.
             if (!texture && isRenderTarget(static_cast<uint32_t>(tex0 & 0x3fffu)) && !env("TTA_MIST_TARGET_GREY"))
                 return;
-            const uint32_t rc = read32(rdram, read32(rdram, 0x36f350));
+            const uint32_t rc = read32(rdram, read32(rdram, addr::render_context));
             float matrix[16];
             for (int i = 0; i < 16; ++i)
                 matrix[i] = readFloat(rdram, rc + 0x2e0 + i * 4);
@@ -4173,10 +4174,10 @@ namespace tta
             }
             g_dumpFrame = frame(rdram);
             const uint32_t outBuffer = ctx->r[4].uw[0], layer2 = ctx->r[10].uw[0];
-            func_0x2236a0(rdram, ctx, rt);
+            orig::mist_animator(rdram, ctx, rt);
             if (!env("TTA_NO_MIST") && mask == 0 && geometry)
             {
-                const uint32_t ds = read32(rdram, 0x36f850), fbp = read32(rdram, ds + 0x150) & 0x1ffu;
+                const uint32_t ds = read32(rdram, addr::draw_state), fbp = read32(rdram, ds + 0x150) & 0x1ffu;
                 if (fbp == 0 || fbp == 0x70)
                 {
                     std::vector<MistStreamVertex> stream;
@@ -4204,7 +4205,7 @@ namespace tta
                 static uint32_t n = 0;
                 if (n++ < 40)
                 {
-                    const uint32_t ds = read32(rdram, 0x36f850);
+                    const uint32_t ds = read32(rdram, addr::draw_state);
                     {
                         std::string type;
                         uint32_t index = 0, offset = 0, size = 0;
@@ -4212,7 +4213,7 @@ namespace tta
                         const bool ok = resourceAt(rec, type, index, offset, size);
                         const auto mesh = ok ? meshFor(rdram, type, index, size, rec, offset) : nullptr;
                         const auto it = mesh ? mesh->byOffset.find(offset) : decltype(mesh->byOffset)::const_iterator{};
-                        const uint32_t g = read32(rdram, 0x403a60);
+                        const uint32_t g = read32(rdram, addr::skin_context);
                         std::printf("[tta:t18] node %s %u +%x mesh %d kind %d G %x fade %x bones %x W %x\n", type.c_str(), index, offset,
                                     mesh != nullptr, mesh && it != mesh->byOffset.end() ? it->second.kind : -1, g,
                                     read32(rdram, g + 0x2bc), read32(rdram, g + 0x290), read32(rdram, g + 0x294));
@@ -4237,7 +4238,7 @@ namespace tta
                 g_shadowPass = false;
                 drawShadowVolume(rdram);
             }
-            func_0x2255d0(rdram, ctx, rt);
+            orig::type18_render(rdram, ctx, rt);
             ctx->pc = ra;
         }
 
@@ -4250,7 +4251,7 @@ namespace tta
             const char *only = env("TTA_SKIN_ONLY");
             if (!env("TTA_NO_SKIN") && (!only || std::atoi(only) == g_lastSetter))
                 drawSkin(rdram, ctx->r[4].uw[0] - 0x28);
-            func_0x225fb0(rdram, ctx, rt);
+            orig::skin_render(rdram, ctx, rt);
             ctx->pc = ra;
         }
     }
@@ -4260,7 +4261,7 @@ namespace tta
         void shadowLayer(uint8_t *rdram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t ra = ctx->r[31].uw[0];
-            postProbe<0x21ae10, func_0x21ae10>(rdram, ctx, rt);
+            postProbe<addr::shadow_darken, orig::shadow_darken>(rdram, ctx, rt);
             ctx->pc = ra;
             if (!env("TTA_SHADOW_IMMEDIATE"))
                 flushShadows(rdram);
@@ -4271,66 +4272,66 @@ namespace tta
 
     void installThreeD(bozo::port::Registry &registry)
     {
-        registry.registerFunction(0x225fb0, skin);
-        registry.registerFunction(0x21d438, vuBlock);
-        registry.registerFunction(0x1b1b18, visualEntity);
-        registry.registerFunction(0x225920, setSkinContext);
-        registry.registerFunction(0x2251b0, setSkinContextChr);
-        registry.registerFunction(0x137800, animate);
-        registry.registerFunction(0x13ea30, sample);
-        registry.registerFunction(0x13a260, skeletonRecord);
-        registry.registerFunction(0x2204f0, staticRender<0x2204f0, func_0x2204f0>);
-        registry.registerFunction(0x21fd30, staticRender<0x21fd30, func_0x21fd30>);
-        registry.registerFunction(0x2201a8, staticRender<0x2201a8, func_0x2201a8>);
-        registry.registerFunction(0x221630, staticRender<0x221630, func_0x221630>);
-        registry.registerFunction(0x221760, staticRender<0x221760, func_0x221760>);
-        registry.registerFunction(0x21f010, postProbe<0x21f010, func_0x21f010>);
-        registry.registerFunction(0x21f088, staticRender<0x21f088, func_0x21f088>);
-        registry.registerFunction(0x21f980, glowRender);
-        registry.registerFunction(0x2163c8, dmaTag);
+        registry.registerFunction(addr::skin_render, skin);
+        registry.registerFunction(addr::vu_block_upload, vuBlock);
+        registry.registerFunction(addr::visual_entity_draw, visualEntity);
+        registry.registerFunction(addr::skin_context_set, setSkinContext);
+        registry.registerFunction(addr::skin_context_set_chr, setSkinContextChr);
+        registry.registerFunction(addr::anim_update, animate);
+        registry.registerFunction(addr::anim_sample, sample);
+        registry.registerFunction(addr::skeleton_record, skeletonRecord);
+        registry.registerFunction(addr::shader_cb_2204f0, staticRender<addr::shader_cb_2204f0, orig::shader_cb_2204f0>);
+        registry.registerFunction(addr::shader_cb_21fd30, staticRender<addr::shader_cb_21fd30, orig::shader_cb_21fd30>);
+        registry.registerFunction(addr::type4_setup, staticRender<addr::type4_setup, orig::type4_setup>);
+        registry.registerFunction(addr::type5_setup, staticRender<addr::type5_setup, orig::type5_setup>);
+        registry.registerFunction(addr::type5_render, staticRender<addr::type5_render, orig::type5_render>);
+        registry.registerFunction(addr::glows_entry13, postProbe<addr::glows_entry13, orig::glows_entry13>);
+        registry.registerFunction(addr::glows_entry14, staticRender<addr::glows_entry14, orig::glows_entry14>);
+        registry.registerFunction(addr::glows_render, glowRender);
+        registry.registerFunction(addr::chain_append, dmaTag);
         if (env("TTA_CHAIN_AUDIT"))
         {
-            registry.registerFunction(0x22efa0, sfxRender<0x22efa0, func_0x22efa0>);
-            registry.registerFunction(0x23e4d8, sfxRender<0x23e4d8, func_0x23e4d8>);
-            registry.registerFunction(0x241290, sfxRender<0x241290, func_0x241290>);
-            registry.registerFunction(0x239918, sfxRender<0x239918, func_0x239918>);
-            registry.registerFunction(0x23fdb8, sfxRender<0x23fdb8, func_0x23fdb8>);
-            registry.registerFunction(0x233a90, sfxRender<0x233a90, func_0x233a90>);
-            registry.registerFunction(0x232bd0, sfxRender<0x232bd0, func_0x232bd0>);
-            registry.registerFunction(0x236218, sfxRender<0x236218, func_0x236218>);
-            registry.registerFunction(0x245008, sfxRender<0x245008, func_0x245008>);
+            registry.registerFunction(addr::sfx_particles, sfxRender<addr::sfx_particles, orig::sfx_particles>);
+            registry.registerFunction(addr::sfx_visual_object, sfxRender<addr::sfx_visual_object, orig::sfx_visual_object>);
+            registry.registerFunction(addr::sfx_241290, sfxRender<addr::sfx_241290, orig::sfx_241290>);
+            registry.registerFunction(addr::sfx_239918, sfxRender<addr::sfx_239918, orig::sfx_239918>);
+            registry.registerFunction(addr::sfx_screen, sfxRender<addr::sfx_screen, orig::sfx_screen>);
+            registry.registerFunction(addr::sfx_233a90, sfxRender<addr::sfx_233a90, orig::sfx_233a90>);
+            registry.registerFunction(addr::sfx_flare, sfxRender<addr::sfx_flare, orig::sfx_flare>);
+            registry.registerFunction(addr::sfx_light_beam, sfxRender<addr::sfx_light_beam, orig::sfx_light_beam>);
+            registry.registerFunction(addr::sfx_245008, sfxRender<addr::sfx_245008, orig::sfx_245008>);
         }
-        registry.registerFunction(0x21e270, rings);
-        registry.registerFunction(0x21fce8, staticRender<0x21fce8, func_0x21fce8>);
-        registry.registerFunction(0x21c098, postProbe<0x21c098, func_0x21c098>);
-        registry.registerFunction(0x21c420, postProbe<0x21c420, func_0x21c420>);
-        registry.registerFunction(0x2207a8, staticRender<0x2207a8, func_0x2207a8>);
-        registry.registerFunction(0x21ffe8, staticRender<0x21ffe8, func_0x21ffe8>);
-        registry.registerFunction(0x2205c0, staticRender<0x2205c0, func_0x2205c0>);
-        registry.registerFunction(0x21fe00, staticRender<0x21fe00, func_0x21fe00>);
-        registry.registerFunction(0x220330, staticRender<0x220330, func_0x220330>);
-        registry.registerFunction(0x21ea08, staticRender<0x21ea08, func_0x21ea08>);
-        registry.registerFunction(0x21ea10, staticRender<0x21ea10, func_0x21ea10>);
-        registry.registerFunction(0x21ea18, staticRender<0x21ea18, func_0x21ea18>);
-        registry.registerFunction(0x21ea20, staticRender<0x21ea20, func_0x21ea20>);
-        registry.registerFunction(0x21e5e8, staticRender<0x21e5e8, func_0x21e5e8>);
-        registry.registerFunction(0x21e638, staticRender<0x21e638, func_0x21e638>);
-        registry.registerFunction(0x221928, staticRender<0x221928, func_0x221928>);
-        registry.registerFunction(0x221a10, staticRender<0x221a10, func_0x221a10>);
-        registry.registerFunction(0x221a18, staticRender<0x221a18, func_0x221a18>);
-        registry.registerFunction(0x2255d0, type18);
-        registry.registerFunction(0x21a778, postProbe<0x21a778, func_0x21a778>);
-        registry.registerFunction(0x21aa88, postProbe<0x21aa88, func_0x21aa88>);
-        registry.registerFunction(0x21ae10, shadowLayer);
-        registry.registerFunction(0x21b0f8, postProbe<0x21b0f8, func_0x21b0f8>);
-        registry.registerFunction(0x211b10, postProbe<0x211b10, func_0x211b10>);
-        registry.registerFunction(0x2132c8, staticRender<0x2132c8, func_0x2132c8>);
-        registry.registerFunction(0x21d9f8, staticRender<0x21d9f8, func_0x21d9f8>);
-        registry.registerFunction(0x1bdbe8, render);
-        registry.registerFunction(0x221178, terrain);
-        registry.registerFunction(0x2111f8, cameraSetup);
-        registry.registerFunction(0x2221b8, water);
-        registry.registerFunction(0x2236a0, mistAnimator);
+        registry.registerFunction(addr::rings_draw, rings);
+        registry.registerFunction(addr::glows_entry16, staticRender<addr::glows_entry16, orig::glows_entry16>);
+        registry.registerFunction(addr::water_ripple_helper, postProbe<addr::water_ripple_helper, orig::water_ripple_helper>);
+        registry.registerFunction(addr::water_ripple, postProbe<addr::water_ripple, orig::water_ripple>);
+        registry.registerFunction(addr::type0_render, staticRender<addr::type0_render, orig::type0_render>);
+        registry.registerFunction(addr::shader_cb_21ffe8, staticRender<addr::shader_cb_21ffe8, orig::shader_cb_21ffe8>);
+        registry.registerFunction(addr::shader_cb_2205c0, staticRender<addr::shader_cb_2205c0, orig::shader_cb_2205c0>);
+        registry.registerFunction(addr::shader_cb_21fe00, staticRender<addr::shader_cb_21fe00, orig::shader_cb_21fe00>);
+        registry.registerFunction(addr::type4_render, staticRender<addr::type4_render, orig::type4_render>);
+        registry.registerFunction(addr::shader_cb_21ea08, staticRender<addr::shader_cb_21ea08, orig::shader_cb_21ea08>);
+        registry.registerFunction(addr::shader_cb_21ea10, staticRender<addr::shader_cb_21ea10, orig::shader_cb_21ea10>);
+        registry.registerFunction(addr::glows_around_a, staticRender<addr::glows_around_a, orig::glows_around_a>);
+        registry.registerFunction(addr::glows_around_b, staticRender<addr::glows_around_b, orig::glows_around_b>);
+        registry.registerFunction(addr::type11_entry0, staticRender<addr::type11_entry0, orig::type11_entry0>);
+        registry.registerFunction(addr::type11_entry1, staticRender<addr::type11_entry1, orig::type11_entry1>);
+        registry.registerFunction(addr::water_module_init, staticRender<addr::water_module_init, orig::water_module_init>);
+        registry.registerFunction(addr::water_cb_221a10, staticRender<addr::water_cb_221a10, orig::water_cb_221a10>);
+        registry.registerFunction(addr::water_cb_221a18, staticRender<addr::water_cb_221a18, orig::water_cb_221a18>);
+        registry.registerFunction(addr::type18_render, type18);
+        registry.registerFunction(addr::shadow_invert_z, postProbe<addr::shadow_invert_z, orig::shadow_invert_z>);
+        registry.registerFunction(addr::shadow_clear_count, postProbe<addr::shadow_clear_count, orig::shadow_clear_count>);
+        registry.registerFunction(addr::shadow_darken, shadowLayer);
+        registry.registerFunction(addr::shadow_restore_z, postProbe<addr::shadow_restore_z, orig::shadow_restore_z>);
+        registry.registerFunction(addr::probe_211b10, postProbe<addr::probe_211b10, orig::probe_211b10>);
+        registry.registerFunction(addr::render_target_select, staticRender<addr::render_target_select, orig::render_target_select>);
+        registry.registerFunction(addr::skin_stream_build, staticRender<addr::skin_stream_build, orig::skin_stream_build>);
+        registry.registerFunction(addr::llobj_render, render);
+        registry.registerFunction(addr::type21_render, terrain);
+        registry.registerFunction(addr::camera_setup, cameraSetup);
+        registry.registerFunction(addr::water_render, water);
+        registry.registerFunction(addr::mist_animator, mistAnimator);
     }
 
     void requestFrameReport() { g_reportAsked = true; }
