@@ -44,13 +44,14 @@ class AddressTests(unittest.TestCase):
             self.assertIn('auto llobj_render = &func_0x1bdbe8;', Path(out, 'tta_originals.h').read_text())
 
     def test_every_hook_is_an_override(self):
-        table = tta_addresses.load(USA)
-        found = tta_overrides_list.overrides(RUNTIME, table)
         calls = set()
         for source in RUNTIME.glob('*.cpp'):
             calls.update(re.findall(r'registerFunction\(addr::(\w+)', source.read_text(encoding='utf-8')))
-        self.assertEqual(found, {table.address(name, 'function') for name in calls})
-        self.assertIn(0x216118, found)
+        for path in USA.parent.glob('*.txt'):
+            table = tta_addresses.load(path)
+            self.assertEqual(tta_overrides_list.overrides(RUNTIME, table),
+                             {table.address(name, 'function') for name in calls}, path.name)
+        self.assertIn(0x216118, tta_overrides_list.overrides(RUNTIME, tta_addresses.load(USA)))
 
     def test_a_hook_that_cannot_be_resolved_stops_the_list(self):
         table = self.table('region X\nfunction known 0x200000\ndata word 0x300000\n')
