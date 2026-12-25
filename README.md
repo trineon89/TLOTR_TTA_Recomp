@@ -23,7 +23,7 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 > | `SLUS_210.27` | `d88ded370592114169fa18f0ff73b9f610a94bd0` |
 >
 > The German release (PAL, `SLES-52803`; `SLES_528.03`, SHA-1 `9dc160c249c2382b8b292a2b4ab5b07f505ed9f0`) is
-> recognised, but **not playable yet**: the port's addresses and symbol map are the USA executable's.
+> recognised, but **not playable yet**: it builds and reaches its title screen, but nothing past that has been checked.
 
 ## Status
 
@@ -437,7 +437,7 @@ disc (your ISO) ──► scripts/extract_iso.sh ──► game/ (SLUS_210.27, M
   `recomp/tta_symbols_reviewed.txt` adds the ones read from the code, each with its evidence
   (`tools/tta_rpc_names.py` pairs SIF RPC clients with their server and function number to help).
   Every named function BozoEngine knows is answered natively.
-- `recomp/regions/slus_210.27.txt` names every address of the game the port uses, one table per release. `runtime/` writes
+- `recomp/regions/` names every address of the game the port uses, one table per release. `runtime/` writes
   `addr::<name>` (and `orig::<name>` for the recompiled function); `tools/tta_addresses.py` generates both at build time.
 - `runtime/tta_port.cpp` registers the port's overrides by address; `runtime/tta_audio.cpp` runs EA's sound driver
   in the engine's compiled-library host and connects it to the game (SIF commands, software registers).
