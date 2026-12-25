@@ -7,5 +7,11 @@ ISO="${1:-}"
 mkdir -p "$GAME_DIR"
 bsdtar -xf "$ISO" -C "$GAME_DIR"
 chmod -R u+w "$GAME_DIR"
-[ -f "$ELF" ] || { echo "ELF not found after extraction: $ELF (is this the NTSC-U SLUS-21027 disc?)"; exit 1; }
+# The executable of another release extracted here before.
+boot="$(sed -n 's/^BOOT2.*\\\([^;\\]*\);.*/\1/p' "$GAME_DIR/SYSTEM.CNF" 2>/dev/null || true)"
+for other in SLUS_210.27 SLES_528.03; do
+    if [ -n "$boot" ] && [ "$other" != "$boot" ]; then rm -f "$GAME_DIR/$other"; fi
+done
+source "$(dirname "$0")/common.sh" # ELF again: the release just extracted
+[ -f "$ELF" ] || { echo "ELF not found after extraction: $ELF (is this the USA SLUS-21027 or the German SLES-52803 disc?)"; exit 1; }
 echo "Extracted to $GAME_DIR"

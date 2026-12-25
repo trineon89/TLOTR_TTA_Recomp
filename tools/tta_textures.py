@@ -414,7 +414,7 @@ def find_groups(payload):
 
 
 def find_scps(game):
-    files = sorted(glob.glob(os.path.join(game, 'SLUS_*')))
+    files = sorted(glob.glob(os.path.join(game, 'SL[UE]S_*')))
     for pat in ('DATA/LOADONCE.SCP', 'DATA/GAME/*.SCP', 'DATA/GAME/*/*.SCP'):
         files += sorted(glob.glob(os.path.join(game, pat)))
     return files

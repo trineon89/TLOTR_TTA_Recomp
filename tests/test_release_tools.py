@@ -394,6 +394,101 @@ class DiscBuildTests(unittest.TestCase):
             with zipfile.ZipFile(p,'a') as z: z.writestr('TLOTR_TTA_Recomp_Bozo/source/E01C01.SCP',b'game')
             self.assertTrue(any('E01C01.SCP' in e for e in make_release.verify_zip(p)))
 
+def small_iso(path, files):
+    """An ISO9660 image of these root files (name -> bytes), as much of one as BozoEngine's disc reader needs."""
+    import struct
+    both = lambda n: struct.pack('<I', n) + struct.pack('>I', n)  # noqa: E731
+
+    def record(name, lba, size, folder=False):
+        body = both(lba) + both(size) + bytes((104, 9, 24, 1, 20, 19, 0)) + bytes((2 if folder else 0, 0, 0)) + \
+            struct.pack('<H', 1) + struct.pack('>H', 1) + bytes((len(name),)) + name
+        body += b'\0' * (len(body) % 2)
+        return bytes((len(body) + 2, 0)) + body
+
+    root, lba, listing, data = 18, 19, b'', b''
+    for name, content in files.items():
+        listing += record(name.encode() + b';1', lba, len(content))
+        data += content + b'\0' * (-len(content) % 2048)
+        lba += (len(content) + 2047) // 2048
+    listing = record(b'\0', root, 2048, True) + record(b'\1', root, 2048, True) + listing
+    pvd = bytearray(2048)
+    pvd[0:7] = b'\x01CD001\x01'
+    pvd[80:88] = both(lba)
+    pvd[128:132] = struct.pack('<H', 2048) + struct.pack('>H', 2048)
+    pvd[156:190] = record(b'\0', root, 2048, True)
+    end = bytearray(2048)
+    end[0:7] = b'\xffCD001\x01'
+    Path(path).write_bytes(b'\0' * 2048 * 16 + bytes(pvd) + bytes(end) + listing.ljust(2048, b'\0') + data)
+
+
+class ReleaseDetectionTests(unittest.TestCase):
+    """The USA and German discs told apart by the executable they boot, on images made here."""
+    @classmethod
+    def setUpClass(cls):
+        tta_build.load_engine()
+
+    def image(self, folder, elf, content=None):
+        path = Path(folder) / (elf + '.iso')
+        small_iso(path, {'SYSTEM.CNF': b'BOOT2 = cdrom0:\\%s;1\r\nVER = 1.00\r\n' % elf.encode(),
+                         elf: elf.encode() if content is None else content})
+        return str(path)
+
+    def check(self, path, **options):
+        import hashlib
+        out = io.StringIO()
+        hashes = {elf: hashlib.sha1(elf.encode()).hexdigest() for elf in tta_build.RELEASES}
+        with patch.object(tta_build, 'DISC_HASHES', hashes), contextlib.redirect_stdout(out):
+            code = tta_build.check_disc(path, **options)
+        return code, out.getvalue().strip().splitlines()[-1]
+
+    def test_usa_disc_is_accepted_as_before(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(self.check(self.image(folder, 'SLUS_210.27')), (0, 'OK USA disc (SLUS-21027)'))
+
+    def test_german_disc_is_recognised_but_not_built(self):
+        with tempfile.TemporaryDirectory() as folder:
+            image = self.image(folder, 'SLES_528.03')
+            code, line = self.check(image)
+            self.assertEqual(code, 1)
+            self.assertIn('ERROR verify German disc (SLES-52803) recognised, but not playable yet', line)
+            self.assertEqual(self.check(image, allow_unported=True), (0, 'OK German disc (SLES-52803)'))
+            (Path(folder) / 'SLES_528.03').write_bytes(b'SLES_528.03')
+            self.assertEqual(self.check(folder, allow_unported=True), (0, 'OK German disc (SLES-52803)'))
+
+    def test_modified_and_other_discs_are_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for elf in tta_build.RELEASES:
+                code, line = self.check(self.image(folder, elf, b'modified'), allow_unported=True)
+                self.assertEqual(code, 1)
+                self.assertIn('%s is not the original' % elf, line)
+                self.assertIn('SHA-1', line)
+            code, line = self.check(self.image(folder, 'SLES_999.99'))
+            self.assertEqual(code, 1)
+            self.assertIn('boots SLES_999.99: not The Third Age', line)
+
+    def test_releases_never_share_work_folders_or_symbol_maps(self):
+        args = SimpleNamespace(game=None, toolchain=None, fetch_cache=None, debug_info=None, kit=None, no_kit=True)
+        with tempfile.TemporaryDirectory() as folder:
+            args.out = folder
+            build = tta_build.Build(args)
+            usa = (build.disc_dir, build.cmake_build, build.elf())
+            self.assertEqual(usa, tuple(str(Path(folder) / p) for p in ('disc', 'build', 'disc/SLUS_210.27')))
+            build.use_release(tta_build.GERMANY)
+            self.assertFalse(set(usa) & {build.disc_dir, build.cmake_build, build.elf()})
+        self.assertEqual(len({r.symbols for r in tta_build.RELEASES.values()}), len(tta_build.RELEASES))
+        for release in tta_build.RELEASES.values():
+            if release.ported:
+                self.assertTrue((ROOT / 'recomp' / release.symbols).is_file(), release.symbols)
+
+    def test_the_game_and_the_launcher_know_every_release(self):
+        for source in ('runtime/tta_main.cpp', 'launcher/src/main.cpp', 'scripts/common.sh'):
+            text = (ROOT / source).read_text(encoding='utf-8')
+            for release in tta_build.RELEASES.values():
+                self.assertIn(release.elf, text, source)
+        # The launcher's plain words for a refused release hang on this phrase.
+        self.assertIn('"not playable yet"', (ROOT / 'launcher/src/main.cpp').read_text(encoding='utf-8'))
+
+
 class ResumeTests(unittest.TestCase):
     def test_deleted_game_assets_force_staging_again(self):
         with tempfile.TemporaryDirectory() as folder:

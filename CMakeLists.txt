@@ -13,6 +13,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 set(TTA_GAME_DIR "${CMAKE_SOURCE_DIR}/game" CACHE PATH "User-owned extracted disc files")
+set(TTA_ELF_NAME "SLUS_210.27" CACHE STRING "The disc's boot executable, in TTA_GAME_DIR (SLUS_210.27: USA, SLES_528.03: German)")
 set(TTA_ISO "${CMAKE_SOURCE_DIR}/Lord of the Rings, The - The Third Age (USA).iso" CACHE FILEPATH
     "User-owned NTSC-U disc image")
 # BozoEngine: the release cmake/bozo_engine.json pins, fetched into BozoEngine/ (cmake/bozo_engine_fetch.cmake), unless
@@ -41,8 +42,16 @@ endif()
 add_subdirectory("${BOZO_ENGINE_DIR}" BozoEngine)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-set(tta_elf ${TTA_GAME_DIR}/SLUS_210.27)
-set(tta_symbols ${CMAKE_SOURCE_DIR}/recomp/tta_symbols.txt)
+set(tta_elf ${TTA_GAME_DIR}/${TTA_ELF_NAME})
+# Each release's executable has its own addresses, so its own symbol map.
+if(TTA_ELF_NAME STREQUAL "SLUS_210.27")
+  set(tta_symbols ${CMAKE_SOURCE_DIR}/recomp/tta_symbols.txt)
+else()
+  set(tta_symbols ${CMAKE_SOURCE_DIR}/recomp/tta_symbols_${TTA_ELF_NAME}.txt)
+endif()
+if(NOT EXISTS "${tta_symbols}")
+  message(FATAL_ERROR "TTA: no symbol map for ${TTA_ELF_NAME} (${tta_symbols}): this release is not ported yet")
+endif()
 set(tta_gen ${CMAKE_BINARY_DIR}/tta_gen)
 file(MAKE_DIRECTORY ${tta_gen})
 file(GLOB tta_port_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/runtime/tta_*.cpp)
@@ -54,7 +63,7 @@ add_custom_command(OUTPUT ${tta_externals}
   COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/tta_overrides_list.py ${CMAKE_SOURCE_DIR}/runtime ${tta_gen}/tta_overrides.txt
   COMMAND bozo-externals ${tta_elf} ${tta_externals} --symbols ${tta_symbols} --overrides ${tta_gen}/tta_overrides.txt
   DEPENDS bozo-externals ${tta_elf} ${tta_symbols} ${CMAKE_SOURCE_DIR}/tools/tta_overrides_list.py ${tta_port_sources}
-  COMMENT "Listing the externals of SLUS_210.27")
+  COMMENT "Listing the externals of ${TTA_ELF_NAME}")
 
 set(tta_chunks 32)
 set(tta_sources ${tta_gen}/tta_functions.h ${tta_gen}/tta_table.cpp)
@@ -70,7 +79,7 @@ add_custom_command(OUTPUT ${tta_sources}
   COMMAND bozo-recomp ${tta_elf} ${tta_gen} --prefix tta --files ${tta_chunks} --no-comments --externals ${tta_externals}
           --symbols ${tta_symbols} --report ${tta_gen}/tta_report.txt
   DEPENDS bozo-recomp ${tta_elf} ${tta_externals} ${tta_symbols}
-  COMMENT "Recompiling SLUS_210.27")
+  COMMENT "Recompiling ${TTA_ELF_NAME}")
 add_custom_target(tta_generate DEPENDS ${tta_sources})
 
 add_library(tta_game STATIC ${tta_sources})
