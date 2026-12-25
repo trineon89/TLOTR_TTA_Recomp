@@ -36,14 +36,15 @@ namespace tta
 
         void ret(R5900Context *ctx) { ctx->pc = ctx->r[31].uw[0]; }
 
-        // The game's screen: 512 x 448 (0x3b5726 / 0x3b5728), drawn at the GS XYOFFSET origin (2048 - 256, 2048 - 224).
+        // The game's screen: 512 x 448, PAL 512 x 512 (0x3b5726 / 0x3b5728), drawn at the GS XYOFFSET origin (2048 - 256,
+        // 2048 - half its height).
         bozo::render::Screen screen()
         {
             bozo::render::Screen s;
             s.width = 512.0f;
-            s.height = 448.0f;
+            s.height = kScreenHeight;
             s.originX = 2048.0f - 256.0f;
-            s.originY = 2048.0f - 224.0f;
+            s.originY = kScreenTop;
             return s;
         }
 
@@ -125,8 +126,8 @@ namespace tta
                         picture = g_moviePicture;
                     }
                     if (picture)
-                        r.setBackdrop(picture, screen(), wideX(2048.0f - 256.0f), 2048.0f - 224.0f,
-                                      widescreen() ? 512.0f * kWideSqueeze : 512.0f, 448.0f); // widescreen: pillarboxed
+                        r.setBackdrop(picture, screen(), wideX(2048.0f - 256.0f), kScreenTop,
+                                      widescreen() ? 512.0f * kWideSqueeze : 512.0f, kScreenHeight); // widescreen: pillarboxed
                 }
                 else
                     r.clearBackdrop();

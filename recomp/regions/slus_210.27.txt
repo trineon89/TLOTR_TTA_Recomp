@@ -6,6 +6,7 @@
 #   return <name> <address>          an address inside a function: a caller's return address, or a place to go on at
 #   range <name> <address>           a bound of a code range callers are told apart by (rounded, not a function)
 #   data <name> <address>            game data
+#   video ntsc | pal                 the release's video standard: its field rate and picture height (tta_port.h)
 #   load <address>                   the executable's one segment starts here, 0x1000 bytes into the file
 #   vu0_image <name> <file offset>   a VU0 microcode image in the executable (tools/tta_vu0_gen.py)
 #   module_entry <module> <offset>   a function of a sound module only reached through a pointer (tools/tta_bozo_audio.py)
@@ -13,6 +14,7 @@
 # "guess": the purpose is read off the port's use of it, not known.
 
 region SLUS_210.27
+video ntsc
 load 0x110000
 
 function battle_action 0x110e38 # battle action; hook sees instant-death results (one-hit cheats/infinite HP)

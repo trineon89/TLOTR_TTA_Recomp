@@ -87,7 +87,8 @@ namespace tta
         // few frames (the user: "my character speeds up for a short time" on the overworld). In real time each frame's
         // elapsed times are scaled to the host's own fields since the last frame (at least one); scripted,
         // deterministic runs keep the console's count. 0x1c4240 itself is called directly (not overridable); 0x1dd4f8
-        // only through the table (33 callers).
+        // only through the table (33 callers). A PAL field is 1/50 s (kFieldRate): held to 59.94 the PAL game would run at
+        // 83 % of its speed.
         bool g_realTime = false;
         std::atomic<bool> g_widescreen{false}; // set by the window thread (the Display tab), read by the game and draw threads
         float g_timeFactor = 1.0f;
@@ -107,8 +108,8 @@ namespace tta
                 if (last != std::chrono::steady_clock::time_point{})
                 {
                     // The frame's measured seconds (*(0x3ba70c): fields x a field's time) against the host's fields.
-                    const double hostFields = std::chrono::duration<double>(now - last).count() * 59.94;
-                    const float cap = static_cast<float>(std::max(1.0, std::floor(hostFields + 0.5)) / 59.94);
+                    const double hostFields = std::chrono::duration<double>(now - last).count() * kFieldRate;
+                    const float cap = static_cast<float>(std::max(1.0, std::floor(hostFields + 0.5)) / kFieldRate);
                     float seconds;
                     std::memcpy(&seconds, rdram + addr::frame_seconds, 4);
                     if (seconds > cap * 1.05f)

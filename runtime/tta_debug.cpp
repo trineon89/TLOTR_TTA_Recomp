@@ -950,7 +950,7 @@ namespace tta
             bool wide = false;
             int display = 0; // 0 in a window, 1 borderless, 2 full screen
             int scale = 2, antiAliasing = 0, smoothing = 0;
-            int rate = 0; // 0 the game's 60, -1 the monitor's, n that many a second
+            int rate = 0; // 0 the game's own (kFrameRate), -1 the monitor's, n that many a second
         };
         VideoChoice g_video;
 
@@ -1075,8 +1075,8 @@ namespace tta
                                 g_video.antiAliasing});
                 rows.push_back({kRowSmoothing, RowKind::Value, "Texture Smoothing", "Distant textures without the shimmer",
                                 {"Off", "Trilinear", "2x", "4x", "8x", "16x"}, g_video.smoothing});
-                PcRow rate{kRowRate, RowKind::Value, "Frame Rate", "Above 60, frames drawn between the game's",
-                           {"60", "Monitor"}, g_video.rate == -1 ? 1 : 0};
+                PcRow rate{kRowRate, RowKind::Value, "Frame Rate", release::pal ? "Above 50, frames drawn between the game's" : "Above 60, frames drawn between the game's",
+                           {std::to_string(kFrameRate), "Monitor"}, g_video.rate == -1 ? 1 : 0};
                 if (g_video.rate > 0)
                 {
                     rate.values.push_back(std::to_string(g_video.rate));
