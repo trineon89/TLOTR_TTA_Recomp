@@ -496,6 +496,10 @@ resolution; `--fullscreen` starts so in any case. Scripted and `TTA_DETERMINISTI
 runs ignore the file, so their captures stay the same. Above the game's 60 frames a second (120, 144, the monitor's
 refresh), the pictures between the game's frames are drawn interpolated: the scenery and the characters move between
 their two frames' places, the HUD and effects show the newest frame. `TTA_FRAME_RATE=<n>` sets it for any run.
+A texture pack (a `texture_pack` folder beside `video.ini`, or `PS2X_TEXTURE_PACK=<folder>`) replaces textures one by
+one: `PS2X_TEXTURE_DUMP=1` writes those the game shows to `texture_dump`, and a file of the same name, at the same size
+or 2, 4 or 8 times it, takes a texture's place (BozoEngine's `docs/texture-replace.md`). Keep "Texture smoothing" off or
+trilinear with a pack or with upscaling: with BozoEngine 0.7.63 the anisotropic settings blur the enlarged textures.
 "Pause in the background" (off by default; `pause_in_background` in `video.ini`, `PS2X_PAUSE_IN_BACKGROUND=on`) holds
 the game while another window has the focus or this one is minimised.
 
