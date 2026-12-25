@@ -5,8 +5,12 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- Texture packs: PNG or DDS files in the `texture_pack` folder beside `video.ini` are drawn instead of the game's textures. `PS2X_TEXTURE_DUMP=1` writes the textures a game shows, under the names a pack uses.
 - The German disc (PAL, SLES-52803) is recognised. It is not playable yet, and the launcher says so when you select it. The USA disc works as before.
 - The German game runs at its own 50 frames a second, with the picture at its full PAL height (512 lines). Set the frame rate to the monitor's to have frames drawn between them.
+
+### Fixed
+- The texture upscaling setting (2x or 4x) now changes the picture. The port did not mark the disc's textures as ones the engine may scale, so it had no effect.
 
 ## [0.1.13] - 2026-12-22
 
