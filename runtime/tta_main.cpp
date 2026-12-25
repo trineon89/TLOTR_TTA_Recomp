@@ -241,6 +241,9 @@ int main(int argc, char **argv)
     if (played)
     {
         std::ifstream file(portSettings);
+        // Nothing chosen yet: 16:9 (TTA_WIDESCREEN=0 for the console's 4:3; the saved choice from then on).
+        if (!file && !std::getenv("TTA_WIDESCREEN"))
+            tta::setWidescreen(true);
         std::string line;
         const auto on = [&line](const char *key)
         { return line.rfind(key, 0) == 0 && line.find("on", std::strlen(key)) != std::string::npos; };
@@ -287,6 +290,11 @@ int main(int argc, char **argv)
     if (window && videoSettings)
     {
         bozo::app::video::loadAtStartup(windowOptions.width, windowOptions.height);
+        // Nothing saved yet: the whole monitor, borderless, so the 3D is drawn at the monitor's own resolution. F11 or
+        // Alt+Enter goes to a window; what the player saves (video.ini) or PS2X_WINDOW_MODE / _SIZE asks comes first.
+        if (std::error_code ec; played && !std::filesystem::exists(bozo::app::video::configPath(), ec) &&
+                                !std::getenv("PS2X_WINDOW_MODE") && !std::getenv("PS2X_WINDOW_SIZE"))
+            bozo::app::video::edited().mode = bozo::app::video::WindowMode::Borderless;
         if (windowOptions.fullscreen)
             bozo::app::video::edited().mode = bozo::app::video::WindowMode::Borderless;
         windowOptions.videoSettings = true;
@@ -304,16 +312,12 @@ int main(int argc, char **argv)
     // The F2 window's Game tab, kept in tta.ini for the next played game. Widescreen, live (the window thread presents
     // with the aspect it sets; the draws read tta::widescreen each frame); the skippable logos (read at a movie's start).
     bozo::app::ui::registerTab("Game",
-                               [&windowOptions, savePortSettings]
+                               [savePortSettings]
                                {
                                    bool wide = tta::widescreen();
                                    if (ImGui::Checkbox("Widescreen (16:9)", &wide))
                                    {
-                                       tta::setWidescreen(wide);
-                                       windowOptions.aspect = wide ? 16.0f / 9.0f : 4.0f / 3.0f;
-                                       // As the pause menu's PC Options page sets it (which overrides the window's own).
-                                       bozo::app::setPictureAspect(windowOptions.aspect);
-                                       savePortSettings();
+                                       tta::chooseWidescreen(wide);
                                    }
                                    ImGui::TextDisabled("The 3D a third wider than the console's view; the HUD, menus and");
                                    ImGui::TextDisabled("movies keep their shape in the middle. Applies at once.");

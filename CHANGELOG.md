@@ -8,8 +8,13 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 - Texture packs: PNG or DDS files in the `texture_pack` folder beside `video.ini` are drawn instead of the game's textures. `PS2X_TEXTURE_DUMP=1` writes the textures a game shows, under the names a pack uses.
 - The German disc (PAL, SLES-52803) is recognised. It is not playable yet, and the launcher says so when you select it. The USA disc works as before.
 - The German game runs at its own 50 frames a second, with the picture at its full PAL height (512 lines). Set the frame rate to the monitor's to have frames drawn between them.
+- The pause menu's PC Options offer a render scale of 300% and 400%.
+
+### Changed
+- A first start shows the game in 16:9 widescreen on the whole monitor (borderless), at the monitor's own resolution. F11 or Alt+Enter goes to a window, and the pause menu's PC Options or F2 turn widescreen off. Settings you have already saved stay as they are.
 
 ### Fixed
+- Turning widescreen on or off reshapes a window that had the old picture's shape. The 16:9 picture used to sit between black bars in the 4:3 window, at three quarters of its resolution. Leaving full screen from PC Options also gives a window of the picture's shape.
 - The texture upscaling setting (2x or 4x) now changes the picture. The port did not mark the disc's textures as ones the engine may scale, so it had no effect.
 
 ## [0.1.13] - 2026-12-22

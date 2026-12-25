@@ -81,6 +81,10 @@ namespace tta
     // the frame's clear) keep the whole width. Set before the game runs (tta_main.cpp).
     void setWidescreen(bool on);
     bool widescreen();
+    constexpr float pictureShape(bool wide) { return wide ? 16.0f / 9.0f : 4.0f / 3.0f; }
+    // The player's choice while playing (the F2 window's Game tab, the pause menu's PC Options): applied at once, a
+    // window of the old picture's shape given the new one's, and saved (tta_debug.cpp).
+    void chooseWidescreen(bool on);
     // The opening logos (EA, THX, New Line: one movie, unskippable on the console) ended by START, as the developers'
     // option skipallmovies does (tta_port.cpp, 0x20d528). Read by the game thread at each movie's start.
     void setSkippableLogos(bool on);
