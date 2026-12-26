@@ -1,7 +1,7 @@
 # The BozoEngine release cmake/bozo_engine.json pins, in BozoEngine/ beside cmake/: the release's archive
 # (https://github.com/TheBozos/BozoEngine/releases), SHA-256 checked, unpacked, and its version and hash written to
-# BozoEngine/.release; nothing is downloaded while those match the pin (a release's source\BozoEngine comes with it, so
-# a player's build stays offline). Included by CMakeLists.txt and launcher/CMakeLists.txt when they are not given
+# BozoEngine/.release, with the port's edits of it (cmake/bozo_engine_edits.cmake); nothing is downloaded while those
+# match the pin (a release's source\BozoEngine comes with it, so a player's build stays offline). Included by CMakeLists.txt and launcher/CMakeLists.txt when they are not given
 # another tree, run by tools/tta_build.py in a git checkout and by tools/make_release.py, or on its own:
 #   cmake [-DBOZO_ENGINE_DOWNLOADS=<dir>] -P cmake/bozo_engine_fetch.cmake
 # BOZO_ENGINE_DOWNLOADS is where the archive goes (default build/). The same scheme as TMB_Recomp's and
@@ -13,7 +13,17 @@ string(JSON bozo_engine_version GET "${bozo_engine_pin}" version)
 string(JSON bozo_engine_sha256 GET "${bozo_engine_pin}" sha256)
 set(bozo_engine_tree "${bozo_engine_root}/BozoEngine")
 
-set(bozo_engine_want "${bozo_engine_version} ${bozo_engine_sha256}")
+# The port's own edits of the release (FSR 1), part of the stamp: a change to them unpacks and edits the release again.
+include("${CMAKE_CURRENT_LIST_DIR}/bozo_engine_edits.cmake")
+set(bozo_engine_edits "")
+foreach(bozo_engine_file bozo_engine_edits.cmake bozo_engine_fsr1.h)
+    # Without its line ends, which a Windows checkout may change.
+    file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/${bozo_engine_file}" bozo_engine_text)
+    string(APPEND bozo_engine_edits "${bozo_engine_text}")
+endforeach()
+string(SHA256 bozo_engine_edits "${bozo_engine_edits}")
+
+set(bozo_engine_want "${bozo_engine_version} ${bozo_engine_sha256} edits ${bozo_engine_edits}")
 set(bozo_engine_have "")
 if(EXISTS "${bozo_engine_tree}/.release")
     file(READ "${bozo_engine_tree}/.release" bozo_engine_have)
@@ -46,6 +56,7 @@ if(NOT bozo_engine_have STREQUAL bozo_engine_want)
     set(bozo_engine_unpack "${bozo_engine_root}/.BozoEngine-unpack")
     file(REMOVE_RECURSE "${bozo_engine_tree}" "${bozo_engine_unpack}")
     file(ARCHIVE_EXTRACT INPUT "${bozo_engine_archive}" DESTINATION "${bozo_engine_unpack}")
+    bozo_engine_apply_edits("${bozo_engine_unpack}/${bozo_engine_name}")
     # Its files dated now: unpacked with the archive's own dates (the release's, older than objects built since), a
     # build made on the last release kept objects compiled against the old headers after a pin bump (Shinobido 0.7.0 ->
     # 0.7.3: two files built on the old renderer.h, objects and the HUD missing from the picture).

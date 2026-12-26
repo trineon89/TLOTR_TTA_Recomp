@@ -927,7 +927,7 @@ namespace tta
         {
             kRowCheats = 1, kRowVideo = 2, kRowQuit = 3, kRowThanks = 4, kRowThanked = 31,
             kRowHp = 11, kRowAp = 12, kRowKills = 13, kRowXp = 14, kRowReset = 15,
-            kRowWide = 21, kRowDisplay = 22, kRowScale = 23, kRowAa = 24, kRowSmoothing = 25, kRowRate = 26,
+            kRowWide = 21, kRowDisplay = 22, kRowScale = 23, kRowAa = 24, kRowSmoothing = 25, kRowRate = 26, kRowUpscaler = 27,
         };
 
         int g_pcLevel = -1;        // -1 not shown; 0 the top, kRowCheats, kRowVideo, kRowThanks
@@ -940,7 +940,8 @@ namespace tta
         std::function<void()> g_savePortSettings;
 
         constexpr int kXp[] = {100, 200, 300, 500, 1000};
-        constexpr float kScales[] = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f}; // to the renderer's own limit
+        constexpr float kScales[] = {0.5f, 0.59f, 0.67f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f}; // to the renderer's own limit
+        constexpr int kFullScale = 4; // kScales' 100%
         constexpr int kAntiAliasing[] = {0, 2, 4, 8};
         constexpr int kSmoothing[] = {0, 1, 2, 4, 8, 16};
 
@@ -949,7 +950,8 @@ namespace tta
         {
             bool wide = false;
             int display = 0; // 0 in a window, 1 borderless, 2 full screen
-            int scale = 2, antiAliasing = 0, smoothing = 0;
+            int scale = kFullScale, antiAliasing = 0, smoothing = 0;
+            bool fsr = true; // the 3D upscaled (a render scale under 100%) and sharpened with FSR 1 (cmake/bozo_engine_edits.cmake)
             int rate = 0; // 0 the game's own (kFrameRate), -1 the monitor's, n that many a second
         };
         VideoChoice g_video;
@@ -969,13 +971,16 @@ namespace tta
             const bozo::app::video::Settings s = bozo::app::video::shared().applied;
             using bozo::app::video::WindowMode;
             g_video.display = s.mode == WindowMode::Borderless ? 1 : s.mode == WindowMode::Fullscreen ? 2 : 0;
-            g_video.scale = 2;
+            g_video.scale = kFullScale;
             for (int i = 0; i < static_cast<int>(std::size(kScales)); ++i)
                 if (std::fabs(s.renderScale - kScales[i]) < 0.01f)
                     g_video.scale = i;
             g_video.antiAliasing = indexOf(kAntiAliasing, s.antiAliasing);
             g_video.smoothing = indexOf(kSmoothing, s.textureSmoothing);
             g_video.rate = s.frameRate;
+#ifdef BOZO_RENDER_FSR1
+            g_video.fsr = s.fsr;
+#endif
 #endif
         }
 
@@ -1013,6 +1018,9 @@ namespace tta
             s.antiAliasing = kAntiAliasing[g_video.antiAliasing];
             s.textureSmoothing = kSmoothing[g_video.smoothing];
             s.frameRate = g_video.rate;
+#ifdef BOZO_RENDER_FSR1
+            s.fsr = g_video.fsr;
+#endif
             bozo::app::video::post(s, true); // applied at the window's next frame and saved to video.ini, as F2's Apply and save
 #else
             (void)row;
@@ -1065,7 +1073,12 @@ namespace tta
                 rows.push_back({kRowDisplay, RowKind::Value, "Display", "In a window, borderless or full screen",
                                 {"Window", "Borderless", "Full Screen"}, g_video.display});
                 rows.push_back({kRowScale, RowKind::Value, "Render Scale", "The 3D's resolution against the window's",
-                                {"50%", "75%", "100%", "150%", "200%", "300%", "400%"}, g_video.scale});
+                                {"50%", "59%", "67%", "75%", "100%", "150%", "200%", "300%", "400%"}, g_video.scale});
+#ifdef BOZO_RENDER_FSR1
+                rows.push_back({kRowUpscaler, RowKind::Value, "Upscaling",
+                                g_video.scale < kFullScale ? "FSR 1 is sharper than bilinear" : "FSR 1 sharpens the 3D",
+                                {"Bilinear", "FSR 1"}, g_video.fsr ? 1 : 0});
+#endif
                 rows.push_back({kRowAa, RowKind::Value, "Anti-aliasing", "Smoother edges (MSAA)", {"Off", "2x", "4x", "8x"},
                                 g_video.antiAliasing});
                 rows.push_back({kRowSmoothing, RowKind::Value, "Texture Smoothing", "Distant textures without the shimmer",
@@ -1100,6 +1113,7 @@ namespace tta
             case kRowWide: g_video.wide = v == 0; break;
             case kRowDisplay: g_video.display = v; break;
             case kRowScale: g_video.scale = v; break;
+            case kRowUpscaler: g_video.fsr = v == 1; break;
             case kRowAa: g_video.antiAliasing = v; break;
             case kRowSmoothing: g_video.smoothing = v; break;
             case kRowRate: g_video.rate = v == 1 ? -1 : v == 2 ? g_video.rate : 0; break;

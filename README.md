@@ -491,11 +491,18 @@ music, voices and effects together; the console left it to the TV.
 borderless (F11 or Alt+Enter switch), the 3D's render scale, texture upscaling, texture smoothing (off as the console,
 trilinear, or anisotropic up to 16x: distant ground without the shimmer), anti-aliasing (off as the console, or 2x,
 4x, 8x MSAA: the 3D's edges smoothed) and the frame rate, saved in
-`%APPDATA%\TLOTR_TTA_Recomp\video.ini`. With no `video.ini` yet the game starts borderless on the whole monitor, so the 3D is drawn at the monitor's
-resolution; `--fullscreen` starts so in any case. Scripted and `TTA_DETERMINISTIC`
+`%APPDATA%\TLOTR_TTA_Recomp\video.ini`. With no `video.ini` yet the game starts borderless on the whole monitor, the 3D drawn at 200% of the
+monitor's resolution and sharpened with FSR 1 (lower the render scale if it runs slowly); `--fullscreen` starts so in any case. Scripted and `TTA_DETERMINISTIC`
 runs ignore the file, so their captures stay the same. Above the game's 60 frames a second (120, 144, the monitor's
 refresh), the pictures between the game's frames are drawn interpolated: the scenery and the characters move between
 their two frames' places, the HUD and effects show the newest frame. `TTA_FRAME_RATE=<n>` sets it for any run.
+A render scale under 100% (75, 67, 59 or 50%) makes the 3D cheaper to draw, and FSR 1 upscales it to the window. At 100%
+and above FSR 1 has nothing to upscale and only sharpens the 3D:
+"Upscaling" in the Video tab and in PC Options, `upscaler = fsr1` or `bilinear` in `video.ini` (`PS2X_UPSCALER`), its
+sharpness `fsr_sharpness` (0 the sharpest, 1 by default; `PS2X_FSR_SHARPNESS`). The HUD and menus are always drawn at the window's size.
+FSR 1 is the port's own addition to BozoEngine (`cmake/bozo_engine_edits.cmake`, applied when the release is fetched;
+a tree given with `--engine` or `BOZO_ENGINE_DIR` is used as it is, without FSR unless it was fetched this way). FSR 2 and later need motion vectors
+the game does not give.
 A texture pack (a `texture_pack` folder beside `video.ini`, or `PS2X_TEXTURE_PACK=<folder>`) replaces textures one by
 one: `PS2X_TEXTURE_DUMP=1` writes those the game shows to `texture_dump`, and a file of the same name, at the same size
 or 2, 4 or 8 times it, takes a texture's place (BozoEngine's `docs/texture-replace.md`). Keep "Texture smoothing" off or
