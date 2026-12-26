@@ -290,11 +290,16 @@ int main(int argc, char **argv)
     if (window && videoSettings)
     {
         bozo::app::video::loadAtStartup(windowOptions.width, windowOptions.height);
-        // Nothing saved yet: the whole monitor, borderless, so the 3D is drawn at the monitor's own resolution. F11 or
-        // Alt+Enter goes to a window; what the player saves (video.ini) or PS2X_WINDOW_MODE / _SIZE asks comes first.
-        if (std::error_code ec; played && !std::filesystem::exists(bozo::app::video::configPath(), ec) &&
-                                !std::getenv("PS2X_WINDOW_MODE") && !std::getenv("PS2X_WINDOW_SIZE"))
-            bozo::app::video::edited().mode = bozo::app::video::WindowMode::Borderless;
+        // Nothing saved yet: the whole monitor, borderless (F11 or Alt+Enter goes to a window), the 3D drawn at twice its
+        // resolution each way; FSR's sharpening over that is on by itself. What the player saves (video.ini) or the
+        // PS2X_* overrides ask comes first.
+        if (std::error_code ec; played && !std::filesystem::exists(bozo::app::video::configPath(), ec))
+        {
+            if (!std::getenv("PS2X_WINDOW_MODE") && !std::getenv("PS2X_WINDOW_SIZE"))
+                bozo::app::video::edited().mode = bozo::app::video::WindowMode::Borderless;
+            if (!std::getenv("PS2X_RENDER_SCALE"))
+                bozo::app::video::edited().renderScale = 2.0f;
+        }
         if (windowOptions.fullscreen)
             bozo::app::video::edited().mode = bozo::app::video::WindowMode::Borderless;
         windowOptions.videoSettings = true;

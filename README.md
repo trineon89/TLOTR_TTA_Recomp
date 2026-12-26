@@ -491,8 +491,8 @@ music, voices and effects together; the console left it to the TV.
 borderless (F11 or Alt+Enter switch), the 3D's render scale, texture upscaling, texture smoothing (off as the console,
 trilinear, or anisotropic up to 16x: distant ground without the shimmer), anti-aliasing (off as the console, or 2x,
 4x, 8x MSAA: the 3D's edges smoothed) and the frame rate, saved in
-`%APPDATA%\TLOTR_TTA_Recomp\video.ini`. With no `video.ini` yet the game starts borderless on the whole monitor, so the 3D is drawn at the monitor's
-resolution; `--fullscreen` starts so in any case. Scripted and `TTA_DETERMINISTIC`
+`%APPDATA%\TLOTR_TTA_Recomp\video.ini`. With no `video.ini` yet the game starts borderless on the whole monitor, the 3D drawn at 200% of the
+monitor's resolution and sharpened with FSR 1 (lower the render scale if it runs slowly); `--fullscreen` starts so in any case. Scripted and `TTA_DETERMINISTIC`
 runs ignore the file, so their captures stay the same. Above the game's 60 frames a second (120, 144, the monitor's
 refresh), the pictures between the game's frames are drawn interpolated: the scenery and the characters move between
 their two frames' places, the HUD and effects show the newest frame. `TTA_FRAME_RATE=<n>` sets it for any run.

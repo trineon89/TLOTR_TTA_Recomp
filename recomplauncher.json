@@ -79,7 +79,7 @@
         { "label": "3x", "set": { "video/render_scale": "3" } },
         { "label": "4x", "set": { "video/render_scale": "4" } }
       ],
-      "defaults": { "video/render_scale": "1" }
+      "defaults": { "video/render_scale": "2" }
     },
     {
       "id": "upscaler", "label": "Upscaling",
