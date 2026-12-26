@@ -70,6 +70,9 @@
       "id": "render_scale", "label": "Render scale",
       "help": "The 3D drawn at this many times the window's size.",
       "choices": [
+        { "label": "0.5x", "set": { "video/render_scale": "0.5" } },
+        { "label": "0.67x", "set": { "video/render_scale": "0.67" } },
+        { "label": "0.75x", "set": { "video/render_scale": "0.75" } },
         { "label": "1x", "set": { "video/render_scale": "1" } },
         { "label": "1.5x", "set": { "video/render_scale": "1.5" } },
         { "label": "2x", "set": { "video/render_scale": "2" } },
@@ -77,6 +80,15 @@
         { "label": "4x", "set": { "video/render_scale": "4" } }
       ],
       "defaults": { "video/render_scale": "1" }
+    },
+    {
+      "id": "upscaler", "label": "Upscaling",
+      "help": "How a render scale under 1x fills the window. FSR 1 keeps edges sharp.",
+      "choices": [
+        { "label": "Bilinear", "set": { "video/upscaler": "bilinear" } },
+        { "label": "FSR 1", "set": { "video/upscaler": "fsr1" } }
+      ],
+      "defaults": { "video/upscaler": "fsr1" }
     },
     {
       "id": "anti_aliasing", "label": "Anti-aliasing",

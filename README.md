@@ -496,6 +496,12 @@ resolution; `--fullscreen` starts so in any case. Scripted and `TTA_DETERMINISTI
 runs ignore the file, so their captures stay the same. Above the game's 60 frames a second (120, 144, the monitor's
 refresh), the pictures between the game's frames are drawn interpolated: the scenery and the characters move between
 their two frames' places, the HUD and effects show the newest frame. `TTA_FRAME_RATE=<n>` sets it for any run.
+A render scale under 100% (75, 67, 59 or 50%) makes the 3D cheaper to draw, and FSR 1 upscales it to the window:
+"Upscaling" in the Video tab and in PC Options, `upscaler = fsr1` or `bilinear` in `video.ini` (`PS2X_UPSCALER`), its
+sharpness `fsr_sharpness` (0 the sharpest, 1 by default; `PS2X_FSR_SHARPNESS`). The HUD and menus are always drawn at the window's size.
+FSR 1 is the port's own addition to BozoEngine (`cmake/bozo_engine_edits.cmake`, applied when the release is fetched;
+a tree given with `--engine` or `BOZO_ENGINE_DIR` is used as it is, without FSR unless it was fetched this way). FSR 2 and later need motion vectors
+the game does not give.
 A texture pack (a `texture_pack` folder beside `video.ini`, or `PS2X_TEXTURE_PACK=<folder>`) replaces textures one by
 one: `PS2X_TEXTURE_DUMP=1` writes those the game shows to `texture_dump`, and a file of the same name, at the same size
 or 2, 4 or 8 times it, takes a texture's place (BozoEngine's `docs/texture-replace.md`). Keep "Texture smoothing" off or
