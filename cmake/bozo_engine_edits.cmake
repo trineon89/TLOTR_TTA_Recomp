@@ -1,5 +1,5 @@
-# What this port adds to the pinned BozoEngine release: FSR 1 for the 3D drawn below the window's size (a render scale
-# under 1). Applied by cmake/bozo_engine_fetch.cmake to the tree it has just unpacked, with CMake alone (a player's PC may
+# What this port adds to the pinned BozoEngine release: FSR 1 for the 3D (upscaling at a render scale under 1, its
+# sharpening at every scale). Applied by cmake/bozo_engine_fetch.cmake to the tree it has just unpacked, with CMake alone (a player's PC may
 # have neither git nor patch). Each edit's old text must be there exactly once, so a pin bump that moves it stops here
 # instead of building something else. Drop this file, and its lines in the fetch, once the engine has FSR itself.
 # The port's own code asks BOZO_RENDER_FSR1 (renderer.h), so it still builds on an engine without these edits.
@@ -22,8 +22,8 @@ function(bozo_engine_apply_edits bozo_engine_edit_tree)
     set(renderer runtime/include/bozo/render/renderer.h)
     bozo_engine_edit(${renderer} [==[        // Texture assets (Texture::asset) drawn from scaled copies]==]
 [==[        // The 3D drawn below the window's size (a render scale under 1) upscaled to it with FSR 1 (EASU, then RCAS)
-        // instead of bilinear filtering; nothing at a scale of 1 or more. The sharpness in stops taken off RCAS's most:
-        // 0 the sharpest, each whole stop half as much. Live.
+        // instead of bilinear filtering; at a scale of 1 or more, RCAS alone over the picture at the window's size.
+        // The sharpness in stops taken off RCAS's most: 0 the sharpest, each whole stop half as much. Live.
 #define BOZO_RENDER_FSR1 1
         void setFsr(bool on) { m_fsr.store(on, std::memory_order_relaxed); }
         bool fsr() const { return m_fsr.load(std::memory_order_relaxed); }
@@ -43,8 +43,9 @@ function(bozo_engine_apply_edits bozo_engine_edit_tree)
 #include "bozo_engine_fsr1.h"
 ]==])
     bozo_engine_edit(${present} [==[        // The gathered 2D, drawn with `textureId` under `blend` onto the current framebuffer (viewport w x h).
-]==] [==[        // FSR 1: the frame's target upscaled to width x height (EASU into the first texture, RCAS from it into the
-        // second). Returns the second, or 0 when the GPU refuses (then not tried again). presentTo is left bound, with
+]==] [==[        // FSR 1: the frame's target at width x height, sharpened. A smaller target is upscaled by EASU into the first
+        // texture, a larger one averaged down into it (flatBox and flatFoot as the present set them), one of that size
+        // is taken as it is; then RCAS into the second. Returns the second, or 0 when the GPU refuses (then not tried again). presentTo is left bound, with
         // the viewport given.
         gl::GLuint fsrShaders[2] = {0, 0}, fsrVao = 0, fsrFbo = 0, fsrImages[2] = {0, 0};
         gl::GLint locFsrInput = -1, locFsrOutput = -1, locFsrSharpness = -1;
@@ -91,6 +92,7 @@ function(bozo_engine_apply_edits bozo_engine_edit_tree)
             g.Disable(gl::kBlend);
             g.ColorMask(gl::kTrue, gl::kTrue, gl::kTrue, gl::kTrue);
             g.BindVertexArray(fsrVao);
+            const bool same = targetWidth == width && targetHeight == height;
             for (int pass = 0; pass < 2 && !fsrRefused; ++pass)
             {
                 g.FramebufferTexture2D(gl::kFramebuffer, gl::kColorAttachment0, gl::kTexture2D, fsrImages[pass], 0);
@@ -100,6 +102,16 @@ function(bozo_engine_apply_edits bozo_engine_edit_tree)
                     fsrRefused = true;
                     break;
                 }
+                if (pass == 0 && same)
+                    continue;
+                if (pass == 0 && flatBox > 0)
+                {
+                    rectangle(colour, FlatBlend::Replace, 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f,
+                              1.0f, 0.0f, width, height);
+                    g.Disable(gl::kBlend);
+                    g.BindVertexArray(fsrVao);
+                    continue;
+                }
                 g.UseProgram(fsrShaders[pass]);
                 if (pass == 0)
                 {
@@ -108,7 +120,7 @@ function(bozo_engine_apply_edits bozo_engine_edit_tree)
                 }
                 else
                     g.Uniform1f(locFsrSharpness, std::exp2(-stops));
-                g.BindTexture(gl::kTexture2D, pass == 0 ? colour : fsrImages[0]);
+                g.BindTexture(gl::kTexture2D, pass == 0 || same ? colour : fsrImages[0]);
                 g.DrawArrays(gl::kTriangles, 0, 3);
             }
             g.BindVertexArray(0);
@@ -133,16 +145,18 @@ function(bozo_engine_apply_edits bozo_engine_edit_tree)
 ]==])
     bozo_engine_edit(${present} [==[        gpu.rectangle(gpu.colour, under || !m_presentsAlone ? FlatBlend::Premultiplied : FlatBlend::Replace, x, y, width, height, 0.0f, 1.0f,
 ]==] [==[        gl::GLuint shown = 0;
-        if (scale < 1.0f && fsr())
+        if (fsr() && width > 0.0f && height > 0.0f)
             shown = gpu.fsr(std::max(1, static_cast<int>(std::lround(width))), std::max(1, static_cast<int>(std::lround(height))),
                             fsrSharpness(), viewport);
+        if (shown)
+            gpu.flatBox = 0; // at the window's size already
         gpu.rectangle(shown ? shown : gpu.colour, under || !m_presentsAlone ? FlatBlend::Premultiplied : FlatBlend::Replace, x, y, width, height, 0.0f, 1.0f,
 ]==])
 
     # The video settings (video.ini, PS2X_UPSCALER, PS2X_FSR_SHARPNESS) and the settings window's Video tab.
     bozo_engine_edit(runtime/include/bozo/app/video_settings.h [==[        int gsScale = 1;          // the fork's GS]==]
-[==[        // A render scale under 1 upscaled with FSR 1 (Renderer::setFsr, live) rather than bilinear filtering, and its
-        // sharpness in stops taken off the most (0 the sharpest).
+[==[        // FSR 1 (Renderer::setFsr, live): a render scale under 1 upscaled with it rather than bilinear filtering, any
+        // other sharpened; and its sharpness in stops taken off the most (0 the sharpest).
         bool fsr = true;
         float fsrSharpness = 1.0f;
         int gsScale = 1;          // the fork's GS]==])
@@ -173,8 +187,8 @@ function(bozo_engine_apply_edits bozo_engine_edit_tree)
 ")
     endforeach()
     bozo_engine_edit(${video} [==[                "\n[video]\n"
-]==] [==[                "# upscaler: fsr1 (a render_scale under 1 upscaled with FSR 1) or bilinear (PS2X_UPSCALER). fsr_sharpness: 0 the\n"
-                "# sharpest, each whole step half as much (0 to 4; PS2X_FSR_SHARPNESS).\n"
+]==] [==[                "# upscaler: fsr1 (a render_scale under 1 upscaled with FSR 1, any other sharpened by it) or bilinear\n"
+                "# (PS2X_UPSCALER). fsr_sharpness: 0 the sharpest, each whole step half as much (0 to 4; PS2X_FSR_SHARPNESS).\n"
                 "\n[video]\n"
 ]==])
     bozo_engine_edit(${video} [==[             << "gs_scale = " << s.gsScale << "\n"
@@ -198,8 +212,7 @@ function(bozo_engine_apply_edits bozo_engine_edit_tree)
         {
             static const char *kNames[] = {"Bilinear", "FSR 1"};
             int index = edited.fsr ? 1 : 0;
-            ImGui::BeginDisabled(edited.renderScale >= 1.0f);
-            if (ui::choiceRow("Upscaling", withEnv("How a render scale under 100% fills the window. FSR 1 keeps edges sharp.", "PS2X_UPSCALER").c_str(),
+            if (ui::choiceRow("Upscaling", withEnv("FSR 1 upscales a render scale under 100% and sharpens any other. Bilinear does neither.", "PS2X_UPSCALER").c_str(),
                               &index, kNames, IM_ARRAYSIZE(kNames)))
                 edited.fsr = index == 1;
             static const float kStops[] = {2.0f, 1.0f, 0.2f, 0.0f};
@@ -211,7 +224,6 @@ function(bozo_engine_apply_edits bozo_engine_edit_tree)
             ImGui::BeginDisabled(!edited.fsr);
             if (ui::choiceRow("FSR sharpness", withEnv("", "PS2X_FSR_SHARPNESS").c_str(), &sharpness, kSharpness, IM_ARRAYSIZE(kSharpness)))
                 edited.fsrSharpness = kStops[sharpness];
-            ImGui::EndDisabled();
             ImGui::EndDisabled();
         }
 ]==])

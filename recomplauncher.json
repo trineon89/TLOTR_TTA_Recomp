@@ -83,7 +83,7 @@
     },
     {
       "id": "upscaler", "label": "Upscaling",
-      "help": "How a render scale under 1x fills the window. FSR 1 keeps edges sharp.",
+      "help": "FSR 1 upscales a render scale under 1x and sharpens any other. Bilinear does neither.",
       "choices": [
         { "label": "Bilinear", "set": { "video/upscaler": "bilinear" } },
         { "label": "FSR 1", "set": { "video/upscaler": "fsr1" } }

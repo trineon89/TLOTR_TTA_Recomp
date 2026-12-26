@@ -951,7 +951,7 @@ namespace tta
             bool wide = false;
             int display = 0; // 0 in a window, 1 borderless, 2 full screen
             int scale = kFullScale, antiAliasing = 0, smoothing = 0;
-            bool fsr = true; // a render scale under 100% upscaled with FSR 1 (cmake/bozo_engine_edits.cmake)
+            bool fsr = true; // the 3D upscaled (a render scale under 100%) and sharpened with FSR 1 (cmake/bozo_engine_edits.cmake)
             int rate = 0; // 0 the game's own (kFrameRate), -1 the monitor's, n that many a second
         };
         VideoChoice g_video;
@@ -1076,7 +1076,7 @@ namespace tta
                                 {"50%", "59%", "67%", "75%", "100%", "150%", "200%", "300%", "400%"}, g_video.scale});
 #ifdef BOZO_RENDER_FSR1
                 rows.push_back({kRowUpscaler, RowKind::Value, "Upscaling",
-                                g_video.scale < kFullScale ? "FSR 1 is sharper than bilinear" : "Used at a render scale under 100%",
+                                g_video.scale < kFullScale ? "FSR 1 is sharper than bilinear" : "FSR 1 sharpens the 3D",
                                 {"Bilinear", "FSR 1"}, g_video.fsr ? 1 : 0});
 #endif
                 rows.push_back({kRowAa, RowKind::Value, "Anti-aliasing", "Smoother edges (MSAA)", {"Off", "2x", "4x", "8x"},

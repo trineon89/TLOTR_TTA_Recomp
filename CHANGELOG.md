@@ -9,7 +9,7 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 - The German disc (PAL, SLES-52803) is recognised. It is not playable yet, and the launcher says so when you select it. The USA disc works as before.
 - The German game runs at its own 50 frames a second, with the picture at its full PAL height (512 lines). Set the frame rate to the monitor's to have frames drawn between them.
 - The pause menu's PC Options offer a render scale of 300% and 400%.
-- FSR 1 upscaling (AMD FidelityFX Super Resolution; it works on any graphics card). A render scale under 100% is now drawn to the window with FSR 1, which keeps edges sharper than the bilinear filter used until now. Lower the render scale to 75%, 67%, 59% or 50% to gain speed. PC Options > Video > Upscaling turns it off, and F2 also sets its sharpness.
+- FSR 1 upscaling (AMD FidelityFX Super Resolution; it works on any graphics card). A render scale under 100% is now drawn to the window with FSR 1, which keeps edges sharper than the bilinear filter used until now. Lower the render scale to 75%, 67%, 59% or 50% to gain speed. At 100% and above FSR 1 sharpens the 3D. PC Options > Video > Upscaling turns it off, and F2 also sets its sharpness.
 
 ### Changed
 - A first start shows the game in 16:9 widescreen on the whole monitor (borderless), at the monitor's own resolution. F11 or Alt+Enter goes to a window, and the pause menu's PC Options or F2 turn widescreen off. Settings you have already saved stay as they are.
